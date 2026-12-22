@@ -92,10 +92,24 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
       const statusOnlyId = cleanText(input.id, 140);
       if (statusOnlyId && input.status !== undefined && input.date === undefined) {
         const status = cleanText(input.status, 30);
-        if (!['booked', 'confirmed', 'checked-in', 'in-progress', 'completed', 'cancelled', 'no-show'].includes(status)) return res.status(400).json({ ok: false, message: 'Invalid appointment status.' });
+        const validStatuses = ['booked', 'confirmed', 'checked-in', 'in-progress', 'completed', 'cancelled', 'no-show'];
+        if (!validStatuses.includes(status)) return res.status(400).json({ ok: false, message: 'Invalid appointment status.' });
         const target = collection.doc(statusOnlyId);
         const snapshot = await target.get();
         if (!snapshot.exists) return res.status(404).json({ ok: false, message: 'Appointment not found.' });
+        const currentStatus = cleanText(snapshot.data()?.status, 30) || 'booked';
+        const allowedTransitions: Record<string, string[]> = {
+          booked: ['confirmed', 'cancelled', 'no-show'],
+          confirmed: ['checked-in', 'cancelled', 'no-show'],
+          'checked-in': ['in-progress', 'cancelled', 'no-show'],
+          'in-progress': ['completed'],
+          completed: [],
+          cancelled: [],
+          'no-show': [],
+        };
+        if (!(allowedTransitions[currentStatus] || []).includes(status)) {
+          return res.status(409).json({ ok: false, message: `Appointment status cannot change from "${currentStatus}" to "${status}".` });
+        }
         await target.update({ status, updatedAt: now, updatedBy: member.uid });
         return res.json({ ok: true, id: target.id });
       }
