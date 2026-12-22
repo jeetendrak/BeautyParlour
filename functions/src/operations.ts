@@ -255,23 +255,35 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
       });
       return res.json({ ok: true, id: ref.id });
     }
+    if (['waitlist', 'retention', 'loyalty'].includes(moduleName)) {
+      const customerId = cleanText(input.customerId, 140);
+      if (customerId) {
+        const customerSnap = await db.collection('businesses').doc(member.businessId).collection('customers').doc(customerId).get();
+        if (!customerSnap.exists) return res.status(400).json({ ok: false, message: 'Selected customer no longer exists. Please choose a saved customer.' });
+        record.customerId = customerId;
+        record.customerName = cleanText(customerSnap.data()?.name) || cleanText(input.customerName);
+        record.customerPhone = cleanText(customerSnap.data()?.phone, 30) || cleanText(input.customerPhone, 30);
+      }
+    }
     if (moduleName === 'customers') {
       const name = cleanText(input.name), phone = cleanText(input.phone, 30);
       if (!name || !phone) return res.status(400).json({ ok: false, message: 'Customer name and phone are required.' });
       record.name = name; record.phone = phone; record.email = cleanText(input.email, 160); record.notes = cleanText(input.notes, 1000);
     } else if (moduleName === 'waitlist') {
       if (!cleanText(input.customerName) || !validDate(cleanText(input.date, 10))) return res.status(400).json({ ok: false, message: 'Waitlist customer and preferred date are required.' });
-      record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.date = cleanText(input.date); record.status = cleanText(input.status) || 'waiting';
+      record.customerName = cleanText(record.customerName || input.customerName); record.customerPhone = cleanText(record.customerPhone || input.customerPhone, 30); record.date = normalizeDate(cleanText(input.date)); record.status = cleanText(input.status) || 'waiting';
+      if (!['waiting', 'contacted', 'booked', 'removed'].includes(String(record.status))) return res.status(400).json({ ok: false, message: 'Invalid waitlist status.' });
     } else if (moduleName === 'retention') {
       if (!cleanText(input.customerName) || !cleanText(input.customerPhone, 30)) return res.status(400).json({ ok: false, message: 'Retention record requires customer name and phone.' });
-      record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.lastVisitDate = cleanText(input.lastVisitDate, 10); record.nextFollowUpDate = cleanText(input.nextFollowUpDate, 10); record.status = cleanText(input.status) || 'follow-up-due'; record.notes = cleanText(input.notes, 1000);
+      record.customerName = cleanText(record.customerName || input.customerName); record.customerPhone = cleanText(record.customerPhone || input.customerPhone, 30); record.lastVisitDate = normalizeDate(cleanText(input.lastVisitDate, 10)); record.nextFollowUpDate = normalizeDate(cleanText(input.nextFollowUpDate, 10)); record.status = cleanText(input.status) || 'follow-up-due'; record.notes = cleanText(input.notes, 1000);
+      if (!['follow-up-due', 'contacted', 'rebooked', 'inactive'].includes(String(record.status))) return res.status(400).json({ ok: false, message: 'Invalid retention status.' });
     } else if (moduleName === 'reviews') {
       const rating = Number(input.rating);
       if (!cleanText(input.customerName) || !Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ ok: false, message: 'Review requires a customer name and rating from 1 to 5.' });
       record.customerName = cleanText(input.customerName); record.rating = rating; record.feedback = cleanText(input.feedback, 2000); record.status = cleanText(input.status) || 'new';
     } else if (moduleName === 'loyalty') {
       if (!cleanText(input.customerName) || !cleanText(input.customerPhone, 30)) return res.status(400).json({ ok: false, message: 'Loyalty record requires customer name and phone.' });
-      record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.points = Math.max(0, Math.floor(Number(input.points) || 0)); record.tier = cleanText(input.tier) || 'Member';
+      record.customerName = cleanText(record.customerName || input.customerName); record.customerPhone = cleanText(record.customerPhone || input.customerPhone, 30); record.points = Math.max(0, Math.floor(Number(input.points) || 0)); record.tier = cleanText(input.tier) || 'Member';
     } else if (moduleName === 'automations') {
       if (!cleanText(input.name) || !cleanText(input.trigger)) return res.status(400).json({ ok: false, message: 'Automation name and trigger are required.' });
       record.name = cleanText(input.name); record.trigger = cleanText(input.trigger); record.channel = cleanText(input.channel) || 'in-app'; record.enabled = input.enabled === true; record.deliveryStatus = 'not-configured';
