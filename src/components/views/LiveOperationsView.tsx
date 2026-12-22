@@ -79,6 +79,13 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
     finally { setSaving(false); }
   };
   const rows = data[active] || [];
+  const updateAppointmentStatus = async (row: Row, status: string) => {
+    setError(''); setNotice('');
+    try {
+      await backendRequest('saveBusinessOperation', { method: 'POST', body: JSON.stringify({ businessId, module: 'appointments', record: { id: row.id, status } }) });
+      setNotice('Appointment status updated.'); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update appointment.'); }
+  };
   const display = (row: Row) => {
     if (active === 'appointments') return [row.date, row.startTime, row.customerName, row.serviceNameSnapshot, row.staffNameSnapshot, row.status].filter(Boolean).join(' · ');
     if (active === 'customers') return [row.name, row.phone, row.email].filter(Boolean).join(' · ');
@@ -98,7 +105,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
         <nav className="rounded-lg border border-[#E6DDD3] bg-white p-2">{modules.map(item=><button key={item.id} onClick={()=>{setActive(item.id);setNotice('');setError('');}} className={`mb-1 w-full rounded-md px-3 py-3 text-left text-sm ${active===item.id?'bg-[#F0E9E1] font-semibold':'hover:bg-[#FAF8F5]'}`}><span className="block">{item.label}</span><span className="mt-1 block text-xs font-normal text-[#7E7176]">{(data[item.id]||[]).length} records</span></button>)}</nav>
         <section className="space-y-5">
           <div className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h2 className="text-lg font-semibold">{modules.find(x=>x.id===active)?.label}</h2><p className="mt-1 text-xs text-[#7E7176]">{modules.find(x=>x.id===active)?.description}</p>
-            {loading ? <p className="py-6 text-sm text-[#7E7176]">Loading live records…</p> : error && !notice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : <div className="mt-4 divide-y divide-[#F0E9E1]">{rows.length===0?<p className="py-5 text-sm text-[#7E7176]">No records yet. Create the first record below.</p>:rows.map(row=><div key={row.id} className="py-3"><p className="text-sm">{display(row)}</p><p className="mt-1 text-[11px] text-[#9A8C90]">Record ID: {row.id}</p></div>)}</div>}
+            {loading ? <p className="py-6 text-sm text-[#7E7176]">Loading live records…</p> : error && !notice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : <div className="mt-4 divide-y divide-[#F0E9E1]">{rows.length===0?<p className="py-5 text-sm text-[#7E7176]">No records yet. Create the first record below.</p>:rows.map(row=><div key={row.id} className="py-3"><p className="text-sm">{display(row)}</p>{active==='appointments' && <div className="mt-2 flex flex-wrap gap-2">{['confirmed','checked-in','completed','cancelled','no-show'].filter(status=>status!==row.status).map(status=><button key={status} type="button" onClick={()=>void updateAppointmentStatus(row,status)} className="rounded border border-[#D8CEC4] px-2 py-1 text-[11px] capitalize hover:bg-[#FAF8F5]">{status}</button>)}</div>}<p className="mt-1 text-[11px] text-[#9A8C90]">Record ID: {row.id}</p></div>)}</div>}
           </div>
           <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3><div className="mt-4 grid gap-4 sm:grid-cols-2">{fields[active].map(field=><label key={field.key} className={labelClass}>{field.label}{field.options?<select className={`${inputClass} mt-1`} value={String(form[field.key] ?? field.options[0])} onChange={e=>set(field.key,field.key==='enabled'?e.target.value==='true':e.target.value)}>{field.options.map(option=><option key={option} value={option}>{option}</option>)}</select>:<input required={['date','startTime','endTime','customerName','customerPhone','serviceNameSnapshot','staffId','name','phone','key','value','trigger'].includes(field.key)} type={field.type||'text'} className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,field.type==='number'?Number(e.target.value):e.target.value)} />}</label>)}</div>
             {active==='appointments' && <p className="mt-3 text-xs text-[#7E7176]">Use the staff document ID shown by Staff Management. The server checks staff activity and prevents overlapping bookings.</p>}
