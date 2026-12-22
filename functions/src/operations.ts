@@ -40,6 +40,8 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     allowed.forEach((name, i) => {
       data[name] = snapshots[i].docs.map(doc => ({ id: doc.id, ...doc.data() }));
     });
+    const staffSnapshot = await ref.collection('staff').where('active', '==', true).limit(200).get();
+    data.staff = staffSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || 'Unnamed staff member' }));
     const appts = data.appointments || [];
     const completed = appts.filter((x: any) => x.status === 'completed');
     const now = new Date();
