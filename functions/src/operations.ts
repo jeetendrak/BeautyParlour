@@ -16,7 +16,7 @@ function sendError(res: any, error: unknown) {
   return res.status(500).json({ ok: false, message: error instanceof Error ? error.message : 'Unable to complete request.' });
 }
 function businessId(req: any): string {
-  return typeof req.method === 'GET' ? String(req.query.businessId || '') : String(req.body?.businessId || '');
+  return req.method === 'GET' ? String(req.query.businessId || '') : String(req.body?.businessId || '');
 }
 function cleanText(value: unknown, max = 180): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
