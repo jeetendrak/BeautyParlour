@@ -61,6 +61,57 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     data.services = serviceSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || '', priceInr: Number(doc.data().priceInr) || 0, durationMin: Number(doc.data().durationMin) || 60 }));
     data.customers = customerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     const appts = data.appointments || [];
+    // Reconcile legacy appointments that were created before customer profiles
+    // were automatically created. Persist a matching profile and link the
+    // appointment so the Customers tab and dashboard stay consistent.
+    const customerRows = (data.customers || []) as any[];
+    const normalizePhone = (value: unknown) => cleanText(value, 30).replace(/\\D/g, '');
+    const normalizeName = (value: unknown) => cleanText(value, 180).toLocaleLowerCase('en-IN').replace(/\\s+/g, ' ');
+    const customerByPhone = new Map<string, any>();
+    const customerByName = new Map<string, any>();
+    const customerById = new Map<string, any>();
+    for (const customer of customerRows) {
+      const phone = normalizePhone(customer.phone || customer.customerPhone);
+      const name = normalizeName(customer.name || customer.customerName);
+      if (phone) customerByPhone.set(phone, customer);
+      if (name && !customerByName.has(name)) customerByName.set(name, customer);
+      if (customer.id) customerById.set(String(customer.id), customer);
+    }
+    const repairBatch = db.batch();
+    let repaired = false;
+    for (const appointment of appts as any[]) {
+      const name = cleanText(appointment.customerName, 180);
+      if (!name) continue;
+      const phone = normalizePhone(appointment.customerPhone);
+      const current = appointment.customerId ? customerById.get(String(appointment.customerId)) : undefined;
+      const currentName = normalizeName(current?.name || current?.customerName);
+      const currentPhone = normalizePhone(current?.phone || current?.customerPhone);
+      const currentMatches = Boolean(current) &&
+        (phone ? currentPhone === phone : currentName === normalizeName(name));
+      let matched = currentMatches ? current : (phone ? customerByPhone.get(phone) : undefined);
+      if (!matched && !phone) matched = customerByName.get(normalizeName(name));
+      if (!matched) {
+        const identity = phone || normalizeName(name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+        const customerId = `legacy-${identity || cleanText(appointment.id, 80)}`;
+        const customerRef = ref.collection('customers').doc(customerId);
+        matched = { id: customerId, name, phone: cleanText(appointment.customerPhone, 30), email: '', notes: '', source: 'legacy-appointment' };
+        repairBatch.set(customerRef, { name, phone: matched.phone, email: '', notes: '', source: 'legacy-appointment', createdAt: Timestamp.now(), updatedAt: Timestamp.now(), updatedBy: member.uid }, { merge: true });
+        customerRows.push(matched);
+        customerById.set(customerId, matched);
+        if (phone) customerByPhone.set(phone, matched);
+        customerByName.set(normalizeName(name), matched);
+        repaired = true;
+      }
+      if (String(appointment.customerId || '') !== String(matched.id)) {
+        repairBatch.update(ref.collection('appointments').doc(String(appointment.id)), { customerId: matched.id, customerName: name, customerPhone: cleanText(appointment.customerPhone, 30) || cleanText(matched.phone, 30), updatedAt: Timestamp.now() });
+        appointment.customerId = matched.id;
+        repaired = true;
+      }
+    }
+    if (repaired) {
+      await repairBatch.commit();
+      data.customers = customerRows;
+    }
     const completed = appts.filter((x: any) => x.status === 'completed');
     const now = new Date();
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
