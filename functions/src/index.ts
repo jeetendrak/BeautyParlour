@@ -57,3 +57,5 @@ export { getBusinessWorkspace } from './workspace';
 export { getBusinessServices, saveBusinessService } from './services';
 
 export { getBusinessStaff, saveBusinessStaff } from './staff';
+
+export { getBusinessOperations, saveBusinessOperation } from './operations';
