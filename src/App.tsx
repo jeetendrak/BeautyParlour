@@ -13,6 +13,7 @@ import { FirebaseAuthView } from './components/views/FirebaseAuthView';
 import { LiveDashboardView } from './components/views/LiveDashboardView';
 import { LiveSettingsView } from './components/views/LiveSettingsView';
 import { LiveServicesView } from './components/views/LiveServicesView';
+import { LiveStaffView } from './components/views/LiveStaffView';
 import { DashboardView } from './components/views/DashboardView';
 import { CalendarView } from './components/views/CalendarView';
 import { ServicesView } from './components/views/ServicesView';
@@ -62,7 +63,7 @@ function FirebaseGate() {
   const [membershipError, setMembershipError] = useState('');
   const [workspaceError, setWorkspaceError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
-  const [liveView, setLiveView] = useState<'dashboard' | 'settings' | 'services'>('dashboard');
+  const [liveView, setLiveView] = useState<'dashboard' | 'settings' | 'services' | 'staff'>('dashboard');
 
   useEffect(() => {
     let active = true;
@@ -259,6 +260,17 @@ function FirebaseGate() {
     );
   }
 
+  if (liveView === 'staff' && workspace) {
+    return (
+      <LiveStaffView
+        businessId={selectedBusinessId}
+        role={workspace.member.role}
+        appointments={Array.isArray(workspace.dashboard.appointments) ? workspace.dashboard.appointments : []}
+        onBack={() => setLiveView('dashboard')}
+      />
+    );
+  }
+
   return (
     <LiveDashboardView
       business={workspace?.business ?? {}}
@@ -276,6 +288,7 @@ function FirebaseGate() {
 
       onOpenSettings={() => setLiveView('settings')}
       onOpenServices={() => setLiveView('services')}
+      onOpenStaff={() => setLiveView('staff')}
 loading={workspaceLoading}
       error={workspaceError}
       onRetry={() => setReloadKey(value => value + 1)}
