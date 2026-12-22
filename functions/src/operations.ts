@@ -4,7 +4,7 @@ import { logger } from 'firebase-functions';
 import { AuthenticationError, AuthorizationError, authenticateBusinessRequest, requireBusinessRole } from './auth';
 
 const cors = ['https://beautyparlour-one.vercel.app', 'http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173'];
-const collections = ['appointments', 'customers', 'waitlist', 'loyalty', 'reviews', 'automations', 'settings'];
+const collections = ['appointments', 'customers', 'waitlist', 'retention', 'loyalty', 'reviews', 'automations', 'settings'];
 const writers = ['owner', 'manager', 'receptionist'] as const;
 const managers = ['owner', 'manager'] as const;
 type Payload = Record<string, unknown>;
@@ -105,6 +105,9 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
     } else if (moduleName === 'waitlist') {
       if (!cleanText(input.customerName) || !validDate(cleanText(input.date, 10))) return res.status(400).json({ ok: false, message: 'Waitlist customer and preferred date are required.' });
       record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.date = cleanText(input.date); record.status = cleanText(input.status) || 'waiting';
+    } else if (moduleName === 'retention') {
+      if (!cleanText(input.customerName) || !cleanText(input.customerPhone, 30)) return res.status(400).json({ ok: false, message: 'Retention record requires customer name and phone.' });
+      record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.lastVisitDate = cleanText(input.lastVisitDate, 10); record.nextFollowUpDate = cleanText(input.nextFollowUpDate, 10); record.status = cleanText(input.status) || 'follow-up-due'; record.notes = cleanText(input.notes, 1000);
     } else if (moduleName === 'reviews') {
       const rating = Number(input.rating);
       if (!cleanText(input.customerName) || !Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ ok: false, message: 'Review requires a customer name and rating from 1 to 5.' });
