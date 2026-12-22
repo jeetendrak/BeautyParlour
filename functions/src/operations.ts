@@ -65,7 +65,7 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     // were automatically created. Persist a matching profile and link the
     // appointment so the Customers tab and dashboard stay consistent.
     const customerRows = (data.customers || []) as any[];
-    const normalizePhone = (value: unknown) => cleanText(value, 30).replace(/\\D/g, '');
+    const normalizePhone = (value: unknown) => cleanText(value, 30).replace(/\D/g, '');
     const normalizeName = (value: unknown) => cleanText(value, 180).toLocaleLowerCase('en-IN').replace(/\\s+/g, ' ');
     const customerByPhone = new Map<string, any>();
     const customerByName = new Map<string, any>();
@@ -88,7 +88,10 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
       const currentPhone = normalizePhone(current?.phone || current?.customerPhone);
       const currentMatches = Boolean(current) &&
         (phone ? currentPhone === phone : currentName === normalizeName(name));
-      let matched = currentMatches ? current : (phone ? customerByPhone.get(phone) : undefined);
+      // A customerId is trusted only when its profile identity matches.
+      // Prefer a phone match; use name matching only when no phone is available.
+      let matched = currentMatches ? current : undefined;
+      if (!matched && phone) matched = customerByPhone.get(phone);
       if (!matched && !phone) matched = customerByName.get(normalizeName(name));
       if (!matched) {
         const identity = phone || normalizeName(name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
