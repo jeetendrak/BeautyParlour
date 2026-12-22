@@ -27,6 +27,7 @@ function listOfText(value: unknown, maxItems = 30, maxLength = 80): string[] {
     .map(item => item.trim().slice(0, maxLength)).filter(Boolean))].slice(0, maxItems);
 }
 function cleanBreaks(value: unknown) {
+  if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > 30) return null;
   const result = [];
   for (const item of value) {
@@ -43,6 +44,7 @@ function cleanBreaks(value: unknown) {
   return result;
 }
 function cleanLeaves(value: unknown) {
+  if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > 100) return null;
   const result = [];
   for (const item of value) {
