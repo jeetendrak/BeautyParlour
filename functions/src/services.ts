@@ -65,7 +65,7 @@ export const getBusinessServices = onRequest(
       const member = await authenticateBusinessRequest(req, businessId);
       const snapshot = await getFirestore().collection('businesses')
         .doc(member.businessId).collection('services').get();
-      const services = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const services = snapshot.docs.map(doc => ({ id: doc.id, businessId: member.businessId, ...doc.data() }));
       res.status(200).json({ ok: true, services });
     } catch (error) {
       if (error instanceof AuthenticationError) {
@@ -101,8 +101,10 @@ export const saveBusinessService = onRequest(
       const durationMin = body.durationMin;
       const priceInr = body.priceInr;
       const rebookIntervalDays = body.rebookIntervalDays;
-      const eligibleStaffIds = Array.isArray(body.eligibleStaffIds)
-        ? [...new Set(body.eligibleStaffIds.filter((id: unknown) => typeof id === 'string' && id.length <= 120))]
+      const eligibleStaffIds = Array.isArray(body.eligibleStaffIds) && body.eligibleStaffIds.length <= 100
+        ? [...new Set(body.eligibleStaffIds
+            .filter((id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(id.trim()))
+            .map((id: string) => id.trim()))]
         : [];
       const addOns = cleanAddOns(body.addOns);
       if (!name || !categories.includes(category) ||
@@ -117,6 +119,9 @@ export const saveBusinessService = onRequest(
       const businessRef = getFirestore().collection('businesses').doc(member.businessId);
       const servicesRef = businessRef.collection('services');
       const serviceId = cleanText(body.id, 120);
+      if (serviceId && !/^[A-Za-z0-9_-]{1,120}$/.test(serviceId)) {
+        res.status(400).json({ ok: false, message: 'Invalid service ID.' }); return;
+      }
       const serviceRef = serviceId ? servicesRef.doc(serviceId) : servicesRef.doc();
       const existing = serviceId ? await serviceRef.get() : null;
       if (serviceId && !existing?.exists) {
@@ -135,7 +140,7 @@ export const saveBusinessService = onRequest(
         ok: true,
         service: { id: serviceRef.id, businessId: member.businessId, ...service,
           updatedAt: new Date().toISOString(),
-          createdAt: existing?.data()?.createdAt || service.createdAt },
+          createdAt: existing?.data()?.createdAt || service.createdAt || new Date().toISOString() },
       });
     } catch (error) {
       if (error instanceof AuthenticationError) {
