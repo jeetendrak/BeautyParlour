@@ -134,6 +134,7 @@ export const saveBusinessService = onRequest(
       res.status(200).json({
         ok: true,
         service: { id: serviceRef.id, businessId: member.businessId, ...service,
+          updatedAt: new Date().toISOString(),
           createdAt: existing?.data()?.createdAt || service.createdAt },
       });
     } catch (error) {
