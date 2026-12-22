@@ -69,6 +69,16 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
     delete record.businessId;
     delete record.createdAt;
     if (moduleName === 'appointments') {
+      const statusOnlyId = cleanText(input.id, 140);
+      if (statusOnlyId && input.status !== undefined && input.date === undefined) {
+        const status = cleanText(input.status, 30);
+        if (!['booked', 'confirmed', 'checked-in', 'in-progress', 'completed', 'cancelled', 'no-show'].includes(status)) return res.status(400).json({ ok: false, message: 'Invalid appointment status.' });
+        const target = collection.doc(statusOnlyId);
+        const snapshot = await target.get();
+        if (!snapshot.exists) return res.status(404).json({ ok: false, message: 'Appointment not found.' });
+        await target.update({ status, updatedAt: now, updatedBy: member.uid });
+        return res.json({ ok: true, id: target.id });
+      }
       const date = cleanText(input.date, 10), start = cleanText(input.startTime, 5), end = cleanText(input.endTime, 5);
       const customerName = cleanText(input.customerName), service = cleanText(input.serviceNameSnapshot);
       const staffId = cleanText(input.staffId, 120);
