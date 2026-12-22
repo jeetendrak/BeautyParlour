@@ -1,4 +1,4 @@
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { AuthenticationError, AuthorizationError, authenticateBusinessRequest, requireBusinessRole } from './auth';
@@ -58,6 +58,12 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     });
     const staffSnapshot = await ref.collection('staff').where('active', '==', true).limit(200).get();
     data.staff = staffSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || 'Unnamed staff member' }));
+    if (data.loyalty?.length) {
+      data.loyalty = await Promise.all((data.loyalty as any[]).map(async row => {
+        const history = await ref.collection('loyalty').doc(String(row.id)).collection('pointsHistory').orderBy('updatedAt', 'desc').limit(50).get().catch(() => null);
+        return { ...row, pointsHistory: history ? history.docs.map(doc => ({ id: doc.id, ...doc.data() })) : [] };
+      }));
+    }
     data.services = serviceSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || '', priceInr: Number(doc.data().priceInr) || 0, durationMin: Number(doc.data().durationMin) || 60 }));
     data.customers = customerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     const appts = data.appointments || [];
@@ -283,7 +289,32 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
       record.customerName = cleanText(input.customerName); record.rating = rating; record.feedback = cleanText(input.feedback, 2000); record.status = cleanText(input.status) || 'new';
     } else if (moduleName === 'loyalty') {
       if (!cleanText(input.customerName) || !cleanText(input.customerPhone, 30)) return res.status(400).json({ ok: false, message: 'Loyalty record requires customer name and phone.' });
-      record.customerName = cleanText(record.customerName || input.customerName); record.customerPhone = cleanText(record.customerPhone || input.customerPhone, 30); record.points = Math.max(0, Math.floor(Number(input.points) || 0)); record.tier = cleanText(input.tier) || 'Member'; record.status = cleanText(input.status, 30).toLowerCase() || 'active'; if (!['active', 'inactive', 'suspended'].includes(String(record.status))) return res.status(400).json({ ok: false, message: 'Invalid loyalty membership status.' });
+      const customerId = cleanText(input.customerId, 140);
+      if (!customerId) return res.status(400).json({ ok: false, message: 'Select a saved customer profile for the loyalty account.' });
+      record.customerId = customerId;
+      record.customerName = cleanText(record.customerName || input.customerName); record.customerPhone = cleanText(record.customerPhone || input.customerPhone, 30);
+      const nextPoints = Math.max(0, Math.floor(Number(input.points) || 0));
+      record.points = nextPoints; record.tier = cleanText(input.tier) || 'Member'; record.status = cleanText(input.status, 30).toLowerCase() || 'active';
+      if (!['Member', 'Silver', 'Gold', 'Platinum'].includes(String(record.tier))) return res.status(400).json({ ok: false, message: 'Invalid membership tier.' });
+      if (!['active', 'inactive', 'suspended'].includes(String(record.status))) return res.status(400).json({ ok: false, message: 'Invalid loyalty membership status.' });
+      const customerRef = db.collection('businesses').doc(member.businessId).collection('customers').doc(customerId);
+      const customerSnap = await customerRef.get();
+      if (!customerSnap.exists) return res.status(400).json({ ok: false, message: 'Selected customer no longer exists. Please choose again.' });
+      const duplicateQuery = await collection.where('customerId', '==', customerId).limit(10).get();
+      const duplicates = duplicateQuery.docs.filter(doc => doc.id !== cleanText(input.id, 140));
+      if (!cleanText(input.id, 140) && duplicates.some(doc => String(doc.data().status || 'active') === 'active')) {
+        return res.status(409).json({ ok: false, message: 'This customer already has an active loyalty account. Edit the existing account instead.' });
+      }
+      const oldPoints = cleanText(input.id, 140) ? Number((await collection.doc(cleanText(input.id, 140)).get()).data()?.points) || 0 : 0;
+      if (oldPoints !== nextPoints) {
+        const reason = cleanText(input.pointsReason, 240);
+        if (!reason) return res.status(400).json({ ok: false, message: 'Enter a reason for changing the points balance.' });
+        record.pointsUpdatedAt = now;
+        record.pointsUpdatedBy = member.uid;
+        record.lastPointsChangeReason = reason;
+        record.pointsHistoryEntry = { previousBalance: oldPoints, newBalance: nextPoints, change: nextPoints - oldPoints, reason, updatedAt: now, updatedBy: member.uid };
+      }
+      delete record.pointsReason;
     } else if (moduleName === 'automations') {
       if (!cleanText(input.name) || !cleanText(input.trigger)) return res.status(400).json({ ok: false, message: 'Automation name and trigger are required.' });
       record.name = cleanText(input.name); record.trigger = cleanText(input.trigger); record.channel = cleanText(input.channel) || 'in-app'; record.enabled = input.enabled === true; record.deliveryStatus = 'not-configured';
@@ -297,6 +328,12 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
     const existing = requestedId ? await ref.get() : null;
     if (requestedId && !existing?.exists) return res.status(404).json({ ok: false, message: 'Record not found.' });
     await ref.set({ ...record, createdAt: existing?.data()?.createdAt || now }, { merge: true });
+    if (moduleName === 'loyalty' && record.pointsHistoryEntry) {
+      await ref.collection('pointsHistory').add(record.pointsHistoryEntry as Payload);
+      await ref.update({ pointsHistoryEntry: FieldValue.delete() });
+    } else if (moduleName === 'loyalty' && !existing?.exists) {
+      await ref.collection('pointsHistory').add({ previousBalance: 0, newBalance: Number(record.points) || 0, change: Number(record.points) || 0, reason: cleanText(input.pointsReason, 240) || 'Opening balance', updatedAt: now, updatedBy: member.uid });
+    }
     return res.json({ ok: true, id: ref.id });
   } catch (error) { return sendError(res, error); }
 });
