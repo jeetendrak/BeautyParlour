@@ -194,14 +194,15 @@ export function LiveServicesView({ businessId, role, staff, onBack }: Props) {
               <label className="text-xs font-medium text-[#5F5358] sm:col-span-3">Description
                 <textarea rows={2} maxLength={1000} value={form.description} onChange={e => update('description', e.target.value)} className={`${fieldClass} mt-1`} />
               </label>
-              <label className="text-xs font-medium text-[#5F5358]">Duration (minutes)
+              <label className="text-xs font-medium text-[#5F5358]">Service duration (minutes)
                 <input required type="number" min="1" max="1440" value={form.durationMin} onChange={e => update('durationMin', e.target.value)} className={`${fieldClass} mt-1`} />
               </label>
-              <label className="text-xs font-medium text-[#5F5358]">Price (INR)
+              <label className="text-xs font-medium text-[#5F5358]">Service price (₹)
                 <input required type="number" min="0" value={form.priceInr} onChange={e => update('priceInr', e.target.value)} className={`${fieldClass} mt-1`} />
               </label>
-              <label className="text-xs font-medium text-[#5F5358]">Rebook interval (days)
+              <label className="text-xs font-medium text-[#5F5358]">Rebooking interval (days)
                 <input required type="number" min="1" value={form.rebookIntervalDays} onChange={e => update('rebookIntervalDays', e.target.value)} className={`${fieldClass} mt-1`} />
+                <span className="mt-1 block text-[11px] font-normal leading-relaxed text-[#7E7176]">Suggested number of days before the customer is due for this service again.</span>
               </label>
             </div>
 
@@ -221,12 +222,18 @@ export function LiveServicesView({ businessId, role, staff, onBack }: Props) {
                 <p className="text-xs font-medium text-[#5F5358]">Optional add-ons</p>
                 <button type="button" onClick={() => update('addOns', [...form.addOns, { id: `addon-${Date.now()}-${form.addOns.length}`, name: '', durationMin: 15, priceInr: 500, active: true }])} className="text-xs font-medium text-[#7A3B48]">+ Add row</button>
               </div>
-              <div className="space-y-2">
-                {form.addOns.map((item, index) => <div key={item.id} className="grid grid-cols-12 items-center gap-2">
-                  <input aria-label="Add-on name" placeholder="Add-on name" value={item.name} onChange={e => update('addOns', form.addOns.map((row, i) => i === index ? { ...row, name: e.target.value } : row))} className={`${fieldClass} col-span-6 text-xs`} />
-                  <input aria-label="Add-on minutes" type="number" min="1" value={item.durationMin} onChange={e => update('addOns', form.addOns.map((row, i) => i === index ? { ...row, durationMin: Number(e.target.value) } : row))} className={`${fieldClass} col-span-2 text-xs`} />
-                  <input aria-label="Add-on price" type="number" min="0" value={item.priceInr} onChange={e => update('addOns', form.addOns.map((row, i) => i === index ? { ...row, priceInr: Number(e.target.value) } : row))} className={`${fieldClass} col-span-3 text-xs`} />
-                  <button type="button" aria-label="Remove add-on" onClick={() => update('addOns', form.addOns.filter((_, i) => i !== index))} className="col-span-1 text-lg text-[#9B2C2C]">×</button>
+              <div className="space-y-3">
+                {form.addOns.map((item, index) => <div key={item.id} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-12">
+                  <label className="text-[11px] font-medium text-[#5F5358] sm:col-span-6">Add-on name
+                    <input aria-label="Add-on name" placeholder="e.g. Moustache trimming" value={item.name} onChange={e => update('addOns', form.addOns.map((row, i) => i === index ? { ...row, name: e.target.value } : row))} className={`${fieldClass} mt-1 text-xs`} />
+                  </label>
+                  <label className="text-[11px] font-medium text-[#5F5358] sm:col-span-2">Extra duration (minutes)
+                    <input aria-label="Extra duration in minutes" type="number" min="1" value={item.durationMin} onChange={e => update('addOns', form.addOns.map((row, i) => i === index ? { ...row, durationMin: Number(e.target.value) } : row))} className={`${fieldClass} mt-1 text-xs`} />
+                  </label>
+                  <label className="text-[11px] font-medium text-[#5F5358] sm:col-span-3">Add-on price (₹)
+                    <input aria-label="Add-on price in rupees" type="number" min="0" value={item.priceInr} onChange={e => update('addOns', form.addOns.map((row, i) => i === index ? { ...row, priceInr: Number(e.target.value) } : row))} className={`${fieldClass} mt-1 text-xs`} />
+                  </label>
+                  <button type="button" aria-label="Remove add-on" onClick={() => update('addOns', form.addOns.filter((_, i) => i !== index))} className="mb-2 text-lg text-[#9B2C2C] sm:col-span-1">×</button>
                 </div>)}
               </div>
             </div>
