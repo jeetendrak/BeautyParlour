@@ -34,6 +34,7 @@ export function LiveServicesView({ businessId, role, staff, onBack }: Props) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<ServiceItem | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const canManage = role === 'owner' || role === 'manager';
 
@@ -63,6 +64,7 @@ export function LiveServicesView({ businessId, role, staff, onBack }: Props) {
 
   const openEditor = (service?: ServiceItem) => {
     setEditing(service || null);
+    setEditorOpen(true);
     setForm(service ? {
       name: service.name,
       category: service.category,
@@ -112,6 +114,7 @@ export function LiveServicesView({ businessId, role, staff, onBack }: Props) {
         result.service,
       ]);
       setEditing(null);
+      setEditorOpen(false);
       setForm(emptyForm());
       setNotice(editing ? 'Service updated successfully.' : 'Service created successfully.');
     } catch (err) {
@@ -173,11 +176,11 @@ export function LiveServicesView({ businessId, role, staff, onBack }: Props) {
         {notice && <p className="rounded-md border border-[#D8E6D9] bg-[#F3F8F2] px-4 py-3 text-sm text-[#315B3B]">{notice}</p>}
         {error && <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p>}
 
-        {editing !== null || form.name !== '' ? (
+        {editorOpen ? (
           <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5 sm:p-7">
             <div className="mb-5 flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">{editing ? 'Edit service' : 'Add service'}</h2>
-              <button type="button" onClick={() => { setEditing(null); setForm(emptyForm()); }} className="text-sm text-[#7A3B48]">Close</button>
+              <button type="button" onClick={() => { setEditing(null); setEditorOpen(false); setForm(emptyForm()); }} className="text-sm text-[#7A3B48]">Close</button>
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <label className="text-xs font-medium text-[#5F5358] sm:col-span-2">Service name
