@@ -20,15 +20,16 @@ const today = () => {
   const value = (type: string) => parts.find(part => part.type === type)?.value || '';
   return `${value('year')}-${value('month')}-${value('day')}`;
 };
-const timeOptions = Array.from({ length: 48 }, (_, index) => {
-  const hour = Math.floor(index / 2);
-  const minute = index % 2 ? '30' : '00';
+const timeOptions = Array.from({ length: 96 }, (_, index) => {
+  const hour = Math.floor(index / 4);
+  const minute = String((index % 4) * 15).padStart(2, '0');
   const value = `${String(hour).padStart(2, '0')}:${minute}`;
   const label = new Date(2000, 0, 1, hour, Number(minute)).toLocaleTimeString('en-IN', {
     hour: 'numeric', minute: '2-digit', hour12: true,
   });
   return { value, label };
 });
+const minutesFor = (value: string) => { const [h,m] = value.split(':').map(Number); return h*60+m; };
 const inputClass = 'w-full rounded-md border border-[#D8CEC4] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#8A747B]';
 const labelClass = 'block text-xs font-medium text-[#5F5358]';
 
@@ -42,6 +43,8 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState<Row>({});
+  const [customerMode, setCustomerMode] = useState<'existing' | 'new'>('existing');
+  const [serviceMode, setServiceMode] = useState<'existing' | 'custom'>('existing');
   const canManage = role === 'owner' || role === 'manager';
   const canWriteAppointments = role === 'owner' || role === 'manager' || role === 'receptionist';
   const visibleModules = canManage ? modules : role === 'receptionist' ? modules.filter(item => ['appointments', 'customers', 'waitlist'].includes(item.id)) : modules.filter(item => item.id === 'appointments');
@@ -57,7 +60,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     const defaults: Record<ModuleKey, Row> = {
-      appointments: { date: today(), startTime: '10:00', endTime: '11:00', customerName: '', customerPhone: '', serviceNameSnapshot: '', staffId: '', totalPriceInr: 0, status: 'booked' },
+      appointments: { date: today(), startTime: '10:00', endTime: '11:00', customerId: '', customerName: '', customerPhone: '', serviceId: '', serviceNameSnapshot: '', staffId: '', totalPriceInr: 0, status: 'booked' },
       customers: { name: '', phone: '', email: '', notes: '' },
       waitlist: { customerName: '', customerPhone: '', date: today(), status: 'waiting' },
       retention: { customerName: '', customerPhone: '', lastVisitDate: '', nextFollowUpDate: today(), status: 'follow-up-due', notes: '' },
@@ -68,7 +71,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
     };
     setForm(defaults[active]);
   }, [active]);
-  const set = (key: string, value: unknown) => setForm((current: Row) => ({ ...current, [key]: value }));
+  const set = (key: string, value: unknown) => { setError(''); setForm((current: Row) => ({ ...current, [key]: value })); };
   const fields: Record<ModuleKey, { key: string; label: string; type?: string; options?: string[] }[]> = {
     appointments: [
       { key: 'date', label: 'Date', type: 'date' }, { key: 'startTime', label: 'Start time', type: 'time' }, { key: 'endTime', label: 'End time', type: 'time' },
@@ -87,7 +90,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       const result = await backendRequest<{ ok: boolean }>('saveBusinessOperation', { method: 'POST', body: JSON.stringify({ businessId, module: active, record: form }) });
-      if (!result.ok) throw new Error('Record was not saved.');
+      if (!result.ok) throw new Error((result as any).message || 'Record was not saved.');
       setNotice('Saved successfully.'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save record.'); }
     finally { setSaving(false); }
@@ -121,7 +124,25 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
           <div className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h2 className="text-lg font-semibold">{modules.find(x=>x.id===active)?.label}</h2><p className="mt-1 text-xs text-[#7E7176]">{modules.find(x=>x.id===active)?.description}</p>
             {loading ? <p className="py-6 text-sm text-[#7E7176]">Loading live records…</p> : error && !notice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : <div className="mt-4 divide-y divide-[#F0E9E1]">{rows.length===0?<p className="py-5 text-sm text-[#7E7176]">No records yet. Create the first record below.</p>:rows.map(row=><div key={row.id} className="py-3"><p className="text-sm">{display(row)}</p>{active==='appointments' && canWriteAppointments && <div className="mt-2 flex flex-wrap gap-2">{['confirmed','checked-in','completed','cancelled','no-show'].filter(status=>status!==row.status).map(status=><button key={status} type="button" onClick={()=>void updateAppointmentStatus(row,status)} className="rounded border border-[#D8CEC4] px-2 py-1 text-[11px] capitalize hover:bg-[#FAF8F5]">{status}</button>)}</div>}<p className="mt-1 text-[11px] text-[#9A8C90]">Record ID: {row.id}</p></div>)}</div>}
           </div>
-          {active === 'appointments' && !canWriteAppointments ? <p className="rounded-lg border border-[#E6DDD3] bg-white p-5 text-sm text-[#6E6266]">Your role has read-only access to appointments.</p> : <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3><div className="mt-4 grid gap-4 sm:grid-cols-2">{fields[active].map(field=><label key={field.key} className={labelClass}>{field.label}{field.options?<select required={field.key==='staffId'} disabled={field.key==='staffId' && field.options.length===0} className={`${inputClass} mt-1 disabled:bg-[#F2EDE6] disabled:text-[#9A8C90]`} value={String(form[field.key] ?? field.options[0] ?? '')} onChange={e=>set(field.key,field.key==='enabled'?e.target.value==='true':e.target.value)}>{field.key==='staffId' && field.options.length===0 ? <option value="">No active staff members available</option> : field.options.map(option=><option key={option} value={option}>{field.key==='staffId' ? ((data.staff || []).find((staff: Row) => String(staff.id)===option)?.name || option) : option}</option>)}</select>:field.type==='time'?<select required className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,e.target.value)}><option value="">Select time</option>{timeOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>:<input required={['date','customerName','customerPhone','serviceNameSnapshot','name','phone','key','value','trigger'].includes(field.key)} min={field.type==='date' ? today() : undefined} type={field.type||'text'} className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,field.type==='number'?Number(e.target.value):e.target.value)} />}</label>)}</div>
+          {active === 'appointments' && !canWriteAppointments ? <p className="rounded-lg border border-[#E6DDD3] bg-white p-5 text-sm text-[#6E6266]">Your role has read-only access to appointments.</p> : <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3>{active==='appointments' ? <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className={labelClass}>Appointment date<input required type="date" min={today()} className={`${inputClass} mt-1`} value={String(form.date||today())} onChange={e=>set('date',e.target.value)} /></label>
+              <label className={labelClass}>Start time<select required className={`${inputClass} mt-1`} value={String(form.startTime||'')} onChange={e=>set('startTime',e.target.value)}>{timeOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+              <label className={labelClass}>End time<select required className={`${inputClass} mt-1`} value={String(form.endTime||'')} onChange={e=>set('endTime',e.target.value)}>{timeOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+              <div className="sm:col-span-2 rounded-md border border-[#E6DDD3] p-3">
+                <div className="mb-2 flex items-center justify-between gap-3"><span className={labelClass}>Customer</span><div className="flex gap-2 text-xs"><button type="button" onClick={()=>{setCustomerMode('existing');set('customerId','');}} className={customerMode==='existing'?'font-semibold text-[#7A3B48]':'text-[#7E7176]'}>Existing customer</button><button type="button" onClick={()=>{setCustomerMode('new');set('customerId','');set('customerName','');set('customerPhone','');}} className={customerMode==='new'?'font-semibold text-[#7A3B48]':'text-[#7E7176]'}>+ New customer</button></div></div>
+                {customerMode==='existing' ? <select required className={`${inputClass} mt-1`} value={String(form.customerId||'')} onChange={e=>{const c=(data.customers||[]).find((x:Row)=>x.id===e.target.value);setForm(current=>({...current,customerId:e.target.value,customerName:c?.name||'',customerPhone:c?.phone||''}));}}><option value="">Select customer (or add new)</option>{(data.customers||[]).map((c:Row)=><option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}</select> : <div className="grid gap-3 sm:grid-cols-2"><label className={labelClass}>Customer name<input required className={`${inputClass} mt-1`} value={String(form.customerName||'')} onChange={e=>set('customerName',e.target.value)} /></label><label className={labelClass}>Customer phone<input required type="tel" className={`${inputClass} mt-1`} value={String(form.customerPhone||'')} onChange={e=>set('customerPhone',e.target.value)} /></label></div>}
+                {customerMode==='existing' && form.customerId && <p className="mt-2 text-xs text-[#7E7176]">{form.customerName} · {form.customerPhone}</p>}
+                {customerMode==='existing' && (data.customers||[]).length===0 && <p className="mt-2 text-xs text-[#7E7176]">No saved customers yet. Choose + New customer to enter details.</p>}
+              </div>
+              <div className="sm:col-span-2 rounded-md border border-[#E6DDD3] p-3">
+                <div className="mb-2 flex items-center justify-between gap-3"><span className={labelClass}>Service</span><div className="flex gap-2 text-xs"><button type="button" onClick={()=>{setServiceMode('existing');set('serviceId','');}} className={serviceMode==='existing'?'font-semibold text-[#7A3B48]':'text-[#7E7176]'}>Service catalogue</button><button type="button" onClick={()=>{setServiceMode('custom');set('serviceId','');set('serviceNameSnapshot','');}} className={serviceMode==='custom'?'font-semibold text-[#7A3B48]':'text-[#7E7176]'}>+ Custom service</button></div></div>
+                {serviceMode==='existing' ? <select required className={`${inputClass} mt-1`} value={String(form.serviceId||'')} onChange={e=>{const s=(data.services||[]).find((x:Row)=>x.id===e.target.value);setForm(current=>({...current,serviceId:e.target.value,serviceNameSnapshot:s?.name||'',totalPriceInr:s?.priceInr||0,endTime:timeOptions.find(t=>t.value===`${String(Math.floor((minutesFor(current.startTime||'10:00')+Number(s?.durationMin||60))/60)%24).padStart(2,'0')}:${String((minutesFor(current.startTime||'10:00')+Number(s?.durationMin||60))%60).padStart(2,'0')}`)?.value || current.endTime}));}}><option value="">Select a service (or custom)</option>{(data.services||[]).map((s:Row)=><option key={s.id} value={s.id}>{s.name} · ₹{s.priceInr} · {s.durationMin} min</option>)}</select> : <div className="grid gap-3 sm:grid-cols-2"><label className={labelClass}>Service name<input required className={`${inputClass} mt-1`} value={String(form.serviceNameSnapshot||'')} onChange={e=>set('serviceNameSnapshot',e.target.value)} /></label><label className={labelClass}>Price (₹)<input required type="number" min="0" className={`${inputClass} mt-1`} value={Number(form.totalPriceInr||0)} onChange={e=>set('totalPriceInr',Number(e.target.value))} /></label></div>}
+                {serviceMode==='existing' && form.serviceId && <p className="mt-2 text-xs text-[#7E7176]">Price ₹{form.totalPriceInr} · duration updates end time automatically.</p>}
+                {serviceMode==='existing' && (data.services||[]).length===0 && <p className="mt-2 text-xs text-[#7E7176]">No active services in the catalogue. Choose + Custom service to enter details.</p>}
+              </div>
+              <label className={labelClass}>Staff member<select required disabled={(data.staff||[]).length===0} className={`${inputClass} mt-1`} value={String(form.staffId||'')} onChange={e=>set('staffId',e.target.value)}><option value="">Select active staff member</option>{(data.staff||[]).map((s:Row)=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+              <label className={labelClass}>Status<select className={`${inputClass} mt-1`} value={String(form.status||'booked')} onChange={e=>set('status',e.target.value)}>{['booked','confirmed','checked-in','in-progress','completed','cancelled','no-show'].map(x=><option key={x} value={x}>{x}</option>)}</select></label>
+            </div> : <div className="mt-4 grid gap-4 sm:grid-cols-2">{fields[active].map(field=><label key={field.key} className={labelClass}>{field.label}{field.options?<select required={field.key==='staffId'} disabled={field.key==='staffId' && field.options.length===0} className={`${inputClass} mt-1 disabled:bg-[#F2EDE6] disabled:text-[#9A8C90]`} value={String(form[field.key] ?? field.options[0] ?? '')} onChange={e=>set(field.key,field.key==='enabled'?e.target.value==='true':e.target.value)}>{field.key==='staffId' && field.options.length===0 ? <option value="">No active staff members available</option> : field.options.map(option=><option key={option} value={option}>{field.key==='staffId' ? ((data.staff || []).find((staff: Row) => String(staff.id)===option)?.name || option) : option}</option>)}</select>:field.type==='time'?<select required className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,e.target.value)}><option value="">Select time</option>{timeOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>:<input required={['date','customerName','customerPhone','serviceNameSnapshot','name','phone','key','value','trigger'].includes(field.key)} min={field.type==='date' ? today() : undefined} type={field.type||'text'} className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,field.type==='number'?Number(e.target.value):e.target.value)} />}</label>)}</div>}
             {active==='appointments' && <p className="mt-3 text-xs text-[#7E7176]">{(data.staff || []).length===0 ? 'Add and activate a staff member in Staff Management before creating appointments.' : 'Choose an active staff member. The server checks staff activity and prevents overlapping bookings.'}</p>}
             {active==='automations' && <p className="mt-3 text-xs text-[#7E7176]">This saves workflow configuration only. SMS, WhatsApp and email delivery remain inactive until a provider is configured.</p>}
             

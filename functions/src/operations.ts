@@ -48,12 +48,18 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     const ref = db.collection('businesses').doc(member.businessId);
     const allowed = member.role === 'stylist' ? ['appointments'] : collections;
     const snapshots = await Promise.all(allowed.map(name => ref.collection(name).orderBy('updatedAt', 'desc').limit(100).get().catch(async () => ref.collection(name).limit(100).get())));
+    const [serviceSnapshot, customerSnapshot] = await Promise.all([
+      ref.collection('services').where('active', '==', true).limit(200).get(),
+      ref.collection('customers').limit(300).get(),
+    ]);
     const data: Record<string, unknown[]> = {};
     allowed.forEach((name, i) => {
       data[name] = snapshots[i].docs.map(doc => ({ id: doc.id, ...doc.data() }));
     });
     const staffSnapshot = await ref.collection('staff').where('active', '==', true).limit(200).get();
     data.staff = staffSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || 'Unnamed staff member' }));
+    data.services = serviceSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || '', priceInr: Number(doc.data().priceInr) || 0, durationMin: Number(doc.data().durationMin) || 60 }));
+    data.customers = customerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     const appts = data.appointments || [];
     const completed = appts.filter((x: any) => x.status === 'completed');
     const now = new Date();
@@ -96,10 +102,10 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
       const rawDate = cleanText(input.date, 20), date = normalizeDate(rawDate), start = cleanText(input.startTime, 5), end = cleanText(input.endTime, 5);
       const customerName = cleanText(input.customerName), service = cleanText(input.serviceNameSnapshot);
       const staffId = cleanText(input.staffId, 120);
-      if (!validDate(date)) return res.status(400).json({ ok: false, message: 'Please choose a valid appointment date.' });
-      if (!validTime(start) || !validTime(end)) return res.status(400).json({ ok: false, message: 'Please choose valid start and end times.' });
+      if (!validDate(date)) return res.status(400).json({ ok: false, message: `Invalid appointment date "${rawDate}". Please select a date using the date picker.` });
+      if (!validTime(start) || !validTime(end)) return res.status(400).json({ ok: false, message: `Invalid appointment time: start="${start}", end="${end}".` });
       if (minutes(end) <= minutes(start)) return res.status(400).json({ ok: false, message: 'End time must be later than start time.' });
-      if (!customerName) return res.status(400).json({ ok: false, message: 'Please enter the customer name.' });
+      if (!customerName) return res.status(400).json({ ok: false, message: 'Please enter or select a customer.' });
       if (!service) return res.status(400).json({ ok: false, message: 'Please enter or select a service.' });
       if (!staffId) return res.status(400).json({ ok: false, message: 'Please select an active staff member.' });
       const duration = minutes(end) - minutes(start);
@@ -112,6 +118,22 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
       record.staffId = staffId; record.staffNameSnapshot = staffName;
       record.customerName = customerName; record.serviceNameSnapshot = service;
       record.customerPhone = cleanText(input.customerPhone, 30);
+      const customerId = cleanText(input.customerId, 140);
+      if (customerId) {
+        const customerSnap = await db.collection('businesses').doc(member.businessId).collection('customers').doc(customerId).get();
+        if (!customerSnap.exists) return res.status(400).json({ ok: false, message: 'Selected customer no longer exists. Please choose again.' });
+        record.customerId = customerId;
+        record.customerName = cleanText(customerSnap.data()?.name) || customerName;
+        record.customerPhone = cleanText(customerSnap.data()?.phone, 30) || record.customerPhone;
+      }
+      const serviceId = cleanText(input.serviceId, 140);
+      if (serviceId) {
+        const serviceSnap = await db.collection('businesses').doc(member.businessId).collection('services').doc(serviceId).get();
+        if (!serviceSnap.exists || serviceSnap.data()?.active !== true) return res.status(400).json({ ok: false, message: 'Selected service is unavailable. Please choose an active service.' });
+        record.serviceId = serviceId;
+        record.serviceNameSnapshot = cleanText(serviceSnap.data()?.name) || service;
+        record.totalPriceInr = Number(serviceSnap.data()?.priceInr) || record.totalPriceInr;
+      }
       record.totalPriceInr = Math.max(0, Number(input.totalPriceInr) || 0);
       record.source = 'dashboard';
       const requestedId = cleanText(input.id, 140);
