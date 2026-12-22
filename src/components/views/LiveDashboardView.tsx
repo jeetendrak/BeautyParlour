@@ -19,6 +19,7 @@ interface LiveDashboardProps {
   onSelectBusiness: (id: string) => void;
   onSignOut: () => void;
   onOpenSettings: () => void;
+  onOpenServices: () => void;
   loading: boolean;
   error: string;
   onRetry: () => void;
@@ -46,6 +47,7 @@ export function LiveDashboardView(props: LiveDashboardProps) {
     onSelectBusiness,
     onSignOut,
     onOpenSettings,
+    onOpenServices,
     loading,
     error,
     onRetry,
@@ -101,6 +103,13 @@ export function LiveDashboardView(props: LiveDashboardProps) {
               <p>{safeText(member.name, 'Signed-in user')}</p>
               <p className="capitalize">{safeText(member.role, 'Member')}</p>
             </div>
+            <button
+              type="button"
+              onClick={onOpenServices}
+              className="rounded-md border border-[#D8CEC4] px-3 py-2 text-xs font-medium hover:bg-[#FAF8F5]"
+            >
+              Services &amp; Pricing
+            </button>
             <button
               type="button"
               onClick={onOpenSettings}
