@@ -1,0 +1,123 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { backendRequest } from '../../firebase/backendClient';
+
+type ModuleKey = 'appointments' | 'customers' | 'waitlist' | 'retention' | 'loyalty' | 'reviews' | 'automations' | 'settings';
+type Row = Record<string, any>;
+const modules: { id: ModuleKey; label: string; description: string }[] = [
+  { id: 'appointments', label: 'Appointments', description: 'Bookings, calendar entries and appointment status' },
+  { id: 'customers', label: 'Customers', description: 'Customer profiles, contact details and notes' },
+  { id: 'waitlist', label: 'Waitlist', description: 'Customers waiting for an available slot' },
+  { id: 'retention', label: 'Retention', description: 'Follow-up dates and customer retention tracking' },
+  { id: 'loyalty', label: 'Loyalty', description: 'Customer points and membership tiers' },
+  { id: 'reviews', label: 'Reviews & feedback', description: 'Customer ratings and feedback records' },
+  { id: 'automations', label: 'Automation', description: 'Reminder and follow-up workflow configuration' },
+  { id: 'settings', label: 'Business settings', description: 'Operational policies and configuration values' },
+];
+const today = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  return parts;
+};
+const inputClass = 'w-full rounded-md border border-[#D8CEC4] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#8A747B]';
+const labelClass = 'block text-xs font-medium text-[#5F5358]';
+
+interface Props { businessId: string; role: string; onBack: () => void; }
+export function LiveOperationsView({ businessId, role, onBack }: Props) {
+  const [active, setActive] = useState<ModuleKey>('appointments');
+  const [data, setData] = useState<Record<string, Row[]>>({});
+  const [analytics, setAnalytics] = useState<Row>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState<Row>({});
+  const canManage = role === 'owner' || role === 'manager';
+  const canWriteAppointments = role === 'owner' || role === 'manager' || role === 'receptionist';
+  const visibleModules = canManage ? modules : role === 'receptionist' ? modules.filter(item => ['appointments', 'customers', 'waitlist'].includes(item.id)) : modules.filter(item => item.id === 'appointments');
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const result = await backendRequest<{ ok: boolean; data: Record<string, Row[]>; analytics: Row }>(`getBusinessOperations?businessId=${encodeURIComponent(businessId)}`);
+      if (!result.ok || !result.data) throw new Error('Operations service returned incomplete data.');
+      setData(result.data); setAnalytics(result.analytics || {});
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load salon operations.'); }
+    finally { setLoading(false); }
+  }, [businessId]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const defaults: Record<ModuleKey, Row> = {
+      appointments: { date: today(), startTime: '10:00', endTime: '11:00', customerName: '', customerPhone: '', serviceNameSnapshot: '', staffId: '', totalPriceInr: 0, status: 'booked' },
+      customers: { name: '', phone: '', email: '', notes: '' },
+      waitlist: { customerName: '', customerPhone: '', date: today(), status: 'waiting' },
+      retention: { customerName: '', customerPhone: '', lastVisitDate: '', nextFollowUpDate: today(), status: 'follow-up-due', notes: '' },
+      loyalty: { customerName: '', customerPhone: '', points: 0, tier: 'Member' },
+      reviews: { customerName: '', rating: 5, feedback: '', status: 'new' },
+      automations: { name: '', trigger: 'Appointment booked', channel: 'in-app', enabled: false },
+      settings: { key: '', value: '' },
+    };
+    setForm(defaults[active]);
+  }, [active]);
+  const set = (key: string, value: unknown) => setForm((current: Row) => ({ ...current, [key]: value }));
+  const fields: Record<ModuleKey, { key: string; label: string; type?: string; options?: string[] }[]> = {
+    appointments: [
+      { key: 'date', label: 'Date', type: 'date' }, { key: 'startTime', label: 'Start time', type: 'time' }, { key: 'endTime', label: 'End time', type: 'time' },
+      { key: 'customerName', label: 'Customer name' }, { key: 'customerPhone', label: 'Customer phone', type: 'tel' }, { key: 'serviceNameSnapshot', label: 'Service' },
+      { key: 'staffId', label: 'Staff member', options: (data.staff || []).map((staff: Row) => String(staff.id)) }, { key: 'totalPriceInr', label: 'Price (₹)', type: 'number' }, { key: 'status', label: 'Status', options: ['booked', 'confirmed', 'checked-in', 'in-progress', 'completed', 'cancelled', 'no-show'] },
+    ],
+    customers: [{ key: 'name', label: 'Customer name' }, { key: 'phone', label: 'Mobile number', type: 'tel' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'notes', label: 'Notes' }],
+    waitlist: [{ key: 'customerName', label: 'Customer name' }, { key: 'customerPhone', label: 'Phone', type: 'tel' }, { key: 'date', label: 'Preferred date', type: 'date' }, { key: 'status', label: 'Status', options: ['waiting', 'contacted', 'booked', 'removed'] }],
+    retention: [{ key: 'customerName', label: 'Customer name' }, { key: 'customerPhone', label: 'Phone', type: 'tel' }, { key: 'lastVisitDate', label: 'Last visit', type: 'date' }, { key: 'nextFollowUpDate', label: 'Next follow-up', type: 'date' }, { key: 'status', label: 'Status', options: ['follow-up-due', 'contacted', 'rebooked', 'inactive'] }, { key: 'notes', label: 'Notes' }],
+    loyalty: [{ key: 'customerName', label: 'Customer name' }, { key: 'customerPhone', label: 'Phone', type: 'tel' }, { key: 'points', label: 'Points', type: 'number' }, { key: 'tier', label: 'Tier' }],
+    reviews: [{ key: 'customerName', label: 'Customer name' }, { key: 'rating', label: 'Rating', type: 'number' }, { key: 'feedback', label: 'Feedback' }, { key: 'status', label: 'Status', options: ['new', 'reviewed', 'published', 'archived'] }],
+    automations: [{ key: 'name', label: 'Workflow name' }, { key: 'trigger', label: 'Trigger' }, { key: 'channel', label: 'Channel', options: ['in-app', 'email', 'sms', 'whatsapp'] }, { key: 'enabled', label: 'Enabled', options: ['true', 'false'] }],
+    settings: [{ key: 'key', label: 'Setting key' }, { key: 'value', label: 'Setting value' }],
+  };
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      const result = await backendRequest<{ ok: boolean }>('saveBusinessOperation', { method: 'POST', body: JSON.stringify({ businessId, module: active, record: form }) });
+      if (!result.ok) throw new Error('Record was not saved.');
+      setNotice('Saved successfully.'); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save record.'); }
+    finally { setSaving(false); }
+  };
+  const rows = data[active] || [];
+  const updateAppointmentStatus = async (row: Row, status: string) => {
+    setError(''); setNotice('');
+    try {
+      await backendRequest('saveBusinessOperation', { method: 'POST', body: JSON.stringify({ businessId, module: 'appointments', record: { id: row.id, status } }) });
+      setNotice('Appointment status updated.'); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update appointment.'); }
+  };
+  const display = (row: Row) => {
+    if (active === 'appointments') return [row.date, row.startTime, row.customerName, row.serviceNameSnapshot, row.staffNameSnapshot, row.status].filter(Boolean).join(' · ');
+    if (active === 'customers') return [row.name, row.phone, row.email].filter(Boolean).join(' · ');
+    if (active === 'waitlist') return [row.customerName, row.customerPhone, row.date, row.status].filter(Boolean).join(' · ');
+    if (active === 'retention') return [row.customerName, row.customerPhone, row.lastVisitDate, row.nextFollowUpDate, row.status].filter(Boolean).join(' · ');
+    if (active === 'loyalty') return [row.customerName, row.customerPhone, `${row.points || 0} points`, row.tier].filter(Boolean).join(' · ');
+    if (active === 'reviews') return [row.customerName, `${row.rating || 0}/5`, row.feedback, row.status].filter(Boolean).join(' · ');
+    if (active === 'automations') return [row.name, row.trigger, row.channel, row.enabled ? 'Enabled' : 'Disabled', 'Delivery: not configured'].join(' · ');
+    return [row.key, String(row.value ?? '')].join(' · ');
+  };
+  return <main className="min-h-screen bg-[#FAF8F5] text-[#261E21]">
+    <header className="border-b border-[#E6DDD3] bg-white"><div className="mx-auto flex max-w-[1440px] items-center justify-between px-5 py-4 sm:px-8"><div><p className="font-editorial text-2xl font-semibold">BeautyParlour</p><p className="mt-1 text-xs text-[#7E7176]">LIVE SALON OPERATIONS</p></div><button onClick={onBack} className="rounded-md border border-[#D8CEC4] px-4 py-2 text-sm">Back to dashboard</button></div></header>
+    <div className="mx-auto max-w-[1440px] space-y-6 px-5 py-7 sm:px-8">
+      <section><p className="text-xs uppercase tracking-widest text-[#8A747B]">Integrated workspace</p><h1 className="mt-2 font-editorial text-3xl font-semibold">Salon operations</h1><p className="mt-2 text-sm text-[#6E6266]">Live business records, scoped to the selected salon.</p></section>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[['Appointments', analytics.appointments],['Today', analytics.todayAppointments],['Completed revenue', typeof analytics.completedRevenueInr === 'number' ? new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(analytics.completedRevenueInr) : '—'],['Customers', analytics.customers]].map(([label,value])=><div key={String(label)} className="rounded-lg border border-[#E6DDD3] bg-white p-4"><p className="text-xs text-[#6E6266]">{label}</p><p className="mt-2 text-2xl font-semibold">{value ?? '—'}</p></div>)}</section>
+      <div className="grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)]">
+        <nav className="rounded-lg border border-[#E6DDD3] bg-white p-2">{visibleModules.map(item=><button key={item.id} onClick={()=>{setActive(item.id);setNotice('');setError('');}} className={`mb-1 w-full rounded-md px-3 py-3 text-left text-sm ${active===item.id?'bg-[#F0E9E1] font-semibold':'hover:bg-[#FAF8F5]'}`}><span className="block">{item.label}</span><span className="mt-1 block text-xs font-normal text-[#7E7176]">{(data[item.id]||[]).length} records</span></button>)}</nav>
+        <section className="space-y-5">
+          <div className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h2 className="text-lg font-semibold">{modules.find(x=>x.id===active)?.label}</h2><p className="mt-1 text-xs text-[#7E7176]">{modules.find(x=>x.id===active)?.description}</p>
+            {loading ? <p className="py-6 text-sm text-[#7E7176]">Loading live records…</p> : error && !notice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : <div className="mt-4 divide-y divide-[#F0E9E1]">{rows.length===0?<p className="py-5 text-sm text-[#7E7176]">No records yet. Create the first record below.</p>:rows.map(row=><div key={row.id} className="py-3"><p className="text-sm">{display(row)}</p>{active==='appointments' && canWriteAppointments && <div className="mt-2 flex flex-wrap gap-2">{['confirmed','checked-in','completed','cancelled','no-show'].filter(status=>status!==row.status).map(status=><button key={status} type="button" onClick={()=>void updateAppointmentStatus(row,status)} className="rounded border border-[#D8CEC4] px-2 py-1 text-[11px] capitalize hover:bg-[#FAF8F5]">{status}</button>)}</div>}<p className="mt-1 text-[11px] text-[#9A8C90]">Record ID: {row.id}</p></div>)}</div>}
+          </div>
+          {active === 'appointments' && !canWriteAppointments ? <p className="rounded-lg border border-[#E6DDD3] bg-white p-5 text-sm text-[#6E6266]">Your role has read-only access to appointments.</p> : <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3><div className="mt-4 grid gap-4 sm:grid-cols-2">{fields[active].map(field=><label key={field.key} className={labelClass}>{field.label}{field.options?<select required={field.key==='staffId'} disabled={field.key==='staffId' && field.options.length===0} className={`${inputClass} mt-1 disabled:bg-[#F2EDE6] disabled:text-[#9A8C90]`} value={String(form[field.key] ?? field.options[0] ?? '')} onChange={e=>set(field.key,field.key==='enabled'?e.target.value==='true':e.target.value)}>{field.key==='staffId' && field.options.length===0 ? <option value="">No active staff members available</option> : field.options.map(option=><option key={option} value={option}>{field.key==='staffId' ? ((data.staff || []).find((staff: Row) => String(staff.id)===option)?.name || option) : option}</option>)}</select>:<input required={['date','startTime','endTime','customerName','customerPhone','serviceNameSnapshot','staffId','name','phone','key','value','trigger'].includes(field.key)} type={field.type||'text'} className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,field.type==='number'?Number(e.target.value):e.target.value)} />}</label>)}</div>
+            {active==='appointments' && <p className="mt-3 text-xs text-[#7E7176]">{(data.staff || []).length===0 ? 'Add and activate a staff member in Staff Management before creating appointments.' : 'Choose an active staff member. The server checks staff activity and prevents overlapping bookings.'}</p>}
+            {active==='automations' && <p className="mt-3 text-xs text-[#7E7176]">This saves workflow configuration only. SMS, WhatsApp and email delivery remain inactive until a provider is configured.</p>}
+            
+            {notice && <p className="mt-3 text-sm text-green-700">{notice}</p>}{error && <p className="mt-3 text-sm text-red-700">{error}</p>}
+            <button type="submit" disabled={saving || (active==='appointments' && (data.staff || []).length===0) || (!canManage && ['retention','loyalty','reviews','automations','settings'].includes(active))} className="mt-5 rounded-md bg-[#261E21] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50">{saving?'Saving…':'Save record'}</button>
+          </form>}
+        </section>
+      </div>
+    </div>
+  </main>;
+}

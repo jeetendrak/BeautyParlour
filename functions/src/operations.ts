@@ -1,0 +1,150 @@
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { onRequest } from 'firebase-functions/v2/https';
+import { logger } from 'firebase-functions';
+import { AuthenticationError, AuthorizationError, authenticateBusinessRequest, requireBusinessRole } from './auth';
+
+const cors = ['https://beautyparlour-one.vercel.app', 'http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173'];
+const collections = ['appointments', 'customers', 'waitlist', 'retention', 'loyalty', 'reviews', 'automations', 'settings'];
+const writers = ['owner', 'manager', 'receptionist'] as const;
+const managers = ['owner', 'manager'] as const;
+type Payload = Record<string, unknown>;
+
+function sendError(res: any, error: unknown) {
+  if (error instanceof AuthenticationError) return res.status(401).json({ ok: false, message: error.message });
+  if (error instanceof AuthorizationError) return res.status(403).json({ ok: false, message: error.message });
+  logger.error('Salon operations request failed', error);
+  return res.status(500).json({ ok: false, message: error instanceof Error ? error.message : 'Unable to complete request.' });
+}
+function businessId(req: any): string {
+  return req.method === 'GET' ? String(req.query.businessId || '') : String(req.body?.businessId || '');
+}
+function cleanText(value: unknown, max = 180): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+function validDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day;
+}
+function validTime(value: string): boolean { return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value); }
+function minutes(value: string): number { const [h, m] = value.split(':').map(Number); return h * 60 + m; }
+
+export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, async (req, res) => {
+  if (req.method !== 'GET') return res.status(405).json({ ok: false, message: 'Method not allowed.' });
+  try {
+    const id = businessId(req);
+    const member = await authenticateBusinessRequest(req, id);
+    const db = getFirestore();
+    const ref = db.collection('businesses').doc(member.businessId);
+    const allowed = member.role === 'stylist' ? ['appointments'] : collections;
+    const snapshots = await Promise.all(allowed.map(name => ref.collection(name).orderBy('updatedAt', 'desc').limit(100).get().catch(async () => ref.collection(name).limit(100).get())));
+    const data: Record<string, unknown[]> = {};
+    allowed.forEach((name, i) => {
+      data[name] = snapshots[i].docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    });
+    const staffSnapshot = await ref.collection('staff').where('active', '==', true).limit(200).get();
+    data.staff = staffSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || 'Unnamed staff member' }));
+    const appts = data.appointments || [];
+    const completed = appts.filter((x: any) => x.status === 'completed');
+    const now = new Date();
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
+    const todayItems = appts.filter((x: any) => x.date === today);
+    const revenue = completed.reduce((sum: number, x: any) => sum + (Number(x.totalPriceInr) || 0), 0);
+    return res.json({ ok: true, data, analytics: { appointments: appts.length, todayAppointments: todayItems.length, completed: completed.length, completedRevenueInr: revenue, customers: (data.customers || []).length, waitlist: (data.waitlist || []).filter((x: any) => x.status === 'waiting').length } });
+  } catch (error) { return sendError(res, error); }
+});
+
+export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, async (req, res) => {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, message: 'Method not allowed.' });
+  try {
+    const body = (req.body || {}) as Payload;
+    const id = cleanText(body.businessId, 120);
+    const moduleName = cleanText(body.module, 40);
+    const member = await authenticateBusinessRequest(req, id);
+    if (!collections.includes(moduleName)) return res.status(400).json({ ok: false, message: 'Unsupported module.' });
+    if (moduleName === 'settings' || moduleName === 'automations' || moduleName === 'loyalty' || moduleName === 'reviews' || moduleName === 'retention') requireBusinessRole(member, managers);
+    else requireBusinessRole(member, writers);
+    const input = (body.record && typeof body.record === 'object' ? body.record : {}) as Payload;
+    const db = getFirestore();
+    const collection = db.collection('businesses').doc(member.businessId).collection(moduleName);
+    const now = Timestamp.now();
+    const record: Payload = { ...input, updatedAt: now, updatedBy: member.uid };
+    delete record.id;
+    delete record.businessId;
+    delete record.createdAt;
+    if (moduleName === 'appointments') {
+      const statusOnlyId = cleanText(input.id, 140);
+      if (statusOnlyId && input.status !== undefined && input.date === undefined) {
+        const status = cleanText(input.status, 30);
+        if (!['booked', 'confirmed', 'checked-in', 'in-progress', 'completed', 'cancelled', 'no-show'].includes(status)) return res.status(400).json({ ok: false, message: 'Invalid appointment status.' });
+        const target = collection.doc(statusOnlyId);
+        const snapshot = await target.get();
+        if (!snapshot.exists) return res.status(404).json({ ok: false, message: 'Appointment not found.' });
+        await target.update({ status, updatedAt: now, updatedBy: member.uid });
+        return res.json({ ok: true, id: target.id });
+      }
+      const date = cleanText(input.date, 10), start = cleanText(input.startTime, 5), end = cleanText(input.endTime, 5);
+      const customerName = cleanText(input.customerName), service = cleanText(input.serviceNameSnapshot);
+      const staffId = cleanText(input.staffId, 120);
+      if (!validDate(date) || !validTime(start) || !validTime(end) || minutes(end) <= minutes(start) || !customerName || !service || !staffId) return res.status(400).json({ ok: false, message: 'Appointment requires a valid date, start/end time, customer, service and staff member.' });
+      const duration = minutes(end) - minutes(start);
+      record.date = date; record.startTime = start; record.endTime = end; record.totalDurationMin = duration;
+      record.status = cleanText(input.status, 30) || 'booked';
+      if (!['booked', 'confirmed', 'checked-in', 'in-progress', 'completed', 'cancelled', 'no-show'].includes(String(record.status))) return res.status(400).json({ ok: false, message: 'Invalid appointment status.' });
+      const staffSnap = await db.collection('businesses').doc(member.businessId).collection('staff').doc(staffId).get();
+      if (!staffSnap.exists || staffSnap.data()?.active !== true) return res.status(400).json({ ok: false, message: 'Select an active staff member.' });
+      const staffName = cleanText(staffSnap.data()?.name);
+      record.staffId = staffId; record.staffNameSnapshot = staffName;
+      record.customerName = customerName; record.serviceNameSnapshot = service;
+      record.customerPhone = cleanText(input.customerPhone, 30);
+      record.totalPriceInr = Math.max(0, Number(input.totalPriceInr) || 0);
+      record.source = 'dashboard';
+      const requestedId = cleanText(input.id, 140);
+      const ref = requestedId ? collection.doc(requestedId) : collection.doc();
+      await db.runTransaction(async tx => {
+        const existing = await tx.get(ref);
+        const query = collection.where('date', '==', date).where('staffId', '==', staffId);
+        const matches = await tx.get(query);
+        const conflict = matches.docs.some(doc => doc.id !== ref.id && !['cancelled', 'no-show'].includes(String(doc.data().status)) && minutes(String(doc.data().startTime || '00:00')) < minutes(end) && minutes(String(doc.data().endTime || '00:00')) > minutes(start));
+        if (conflict) throw new Error('This staff member already has an appointment during the selected time.');
+        if (requestedId && !existing.exists) throw new Error('Appointment not found.');
+        tx.set(ref, { ...record, createdAt: existing.exists ? existing.data()?.createdAt || now : now }, { merge: true });
+      });
+      return res.json({ ok: true, id: ref.id });
+    }
+    if (moduleName === 'customers') {
+      const name = cleanText(input.name), phone = cleanText(input.phone, 30);
+      if (!name || !phone) return res.status(400).json({ ok: false, message: 'Customer name and phone are required.' });
+      record.name = name; record.phone = phone; record.email = cleanText(input.email, 160); record.notes = cleanText(input.notes, 1000);
+    } else if (moduleName === 'waitlist') {
+      if (!cleanText(input.customerName) || !validDate(cleanText(input.date, 10))) return res.status(400).json({ ok: false, message: 'Waitlist customer and preferred date are required.' });
+      record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.date = cleanText(input.date); record.status = cleanText(input.status) || 'waiting';
+    } else if (moduleName === 'retention') {
+      if (!cleanText(input.customerName) || !cleanText(input.customerPhone, 30)) return res.status(400).json({ ok: false, message: 'Retention record requires customer name and phone.' });
+      record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.lastVisitDate = cleanText(input.lastVisitDate, 10); record.nextFollowUpDate = cleanText(input.nextFollowUpDate, 10); record.status = cleanText(input.status) || 'follow-up-due'; record.notes = cleanText(input.notes, 1000);
+    } else if (moduleName === 'reviews') {
+      const rating = Number(input.rating);
+      if (!cleanText(input.customerName) || !Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ ok: false, message: 'Review requires a customer name and rating from 1 to 5.' });
+      record.customerName = cleanText(input.customerName); record.rating = rating; record.feedback = cleanText(input.feedback, 2000); record.status = cleanText(input.status) || 'new';
+    } else if (moduleName === 'loyalty') {
+      if (!cleanText(input.customerName) || !cleanText(input.customerPhone, 30)) return res.status(400).json({ ok: false, message: 'Loyalty record requires customer name and phone.' });
+      record.customerName = cleanText(input.customerName); record.customerPhone = cleanText(input.customerPhone, 30); record.points = Math.max(0, Math.floor(Number(input.points) || 0)); record.tier = cleanText(input.tier) || 'Member';
+    } else if (moduleName === 'automations') {
+      if (!cleanText(input.name) || !cleanText(input.trigger)) return res.status(400).json({ ok: false, message: 'Automation name and trigger are required.' });
+      record.name = cleanText(input.name); record.trigger = cleanText(input.trigger); record.channel = cleanText(input.channel) || 'in-app'; record.enabled = input.enabled === true; record.deliveryStatus = 'not-configured';
+    } else if (moduleName === 'settings') {
+      const key = cleanText(input.key, 80), value = input.value;
+      if (!key || value === undefined) return res.status(400).json({ ok: false, message: 'Setting key and value are required.' });
+      record.key = key; record.value = value;
+    }
+    const requestedId = cleanText(input.id, 140);
+    const ref = requestedId ? collection.doc(requestedId) : collection.doc();
+    const existing = requestedId ? await ref.get() : null;
+    if (requestedId && !existing?.exists) return res.status(404).json({ ok: false, message: 'Record not found.' });
+    await ref.set({ ...record, createdAt: existing?.data()?.createdAt || now }, { merge: true });
+    return res.json({ ok: true, id: ref.id });
+  } catch (error) { return sendError(res, error); }
+});
