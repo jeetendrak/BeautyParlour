@@ -58,6 +58,12 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     });
     const staffSnapshot = await ref.collection('staff').where('active', '==', true).limit(200).get();
     data.staff = staffSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || 'Unnamed staff member' }));
+    if (data.loyalty?.length) {
+      data.loyalty = await Promise.all((data.loyalty as any[]).map(async row => {
+        const history = await ref.collection('loyalty').doc(String(row.id)).collection('pointsHistory').orderBy('updatedAt', 'desc').limit(50).get().catch(() => null);
+        return { ...row, pointsHistory: history ? history.docs.map(doc => ({ id: doc.id, ...doc.data() })) : [] };
+      }));
+    }
     data.services = serviceSnapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || '', priceInr: Number(doc.data().priceInr) || 0, durationMin: Number(doc.data().durationMin) || 60 }));
     data.customers = customerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     const appts = data.appointments || [];
