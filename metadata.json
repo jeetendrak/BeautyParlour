@@ -1,0 +1,6 @@
+{
+  "name": "BeautyParlour",
+  "description": "Multi-tenant salon-management SaaS demo with local mock repositories, scheduling, CRM, waitlist, retention, reviews, reports, and automation planning.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
