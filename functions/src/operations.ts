@@ -176,9 +176,9 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
         if (!customerId) {
           const phone = cleanText(record.customerPhone, 30);
           const normalizedPhone = phone.replace(/\\D/g, '');
-          let matchedCustomer: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+          let matchedCustomer: any;
           if (normalizedPhone) {
-            const customerMatches = await tx.get(customersCollection.where('phone', '==', phone).limit(5));
+            const customerMatches = await tx.get(customersCollection.limit(300));
             matchedCustomer = customerMatches.docs.find(doc => cleanText(doc.data().phone, 30).replace(/\\D/g, '') === normalizedPhone);
           }
           if (matchedCustomer) {
