@@ -20,6 +20,7 @@ interface LiveDashboardProps {
   onSignOut: () => void;
   onOpenSettings: () => void;
   onOpenServices: () => void;
+  onOpenStaff: () => void;
   loading: boolean;
   error: string;
   onRetry: () => void;
@@ -48,6 +49,7 @@ export function LiveDashboardView(props: LiveDashboardProps) {
     onSignOut,
     onOpenSettings,
     onOpenServices,
+    onOpenStaff,
     loading,
     error,
     onRetry,
@@ -109,6 +111,13 @@ export function LiveDashboardView(props: LiveDashboardProps) {
               className="rounded-md border border-[#D8CEC4] px-3 py-2 text-xs font-medium hover:bg-[#FAF8F5]"
             >
               Services &amp; Pricing
+            </button>
+            <button
+              type="button"
+              onClick={onOpenStaff}
+              className="rounded-md border border-[#D8CEC4] px-3 py-2 text-xs font-medium hover:bg-[#FAF8F5]"
+            >
+              Staff Management
             </button>
             <button
               type="button"
