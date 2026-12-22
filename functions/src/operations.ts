@@ -21,9 +21,16 @@ function businessId(req: any): string {
 function cleanText(value: unknown, max = 180): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
+function normalizeDate(value: string): string {
+  const input = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(input)) return input;
+  const local = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(input);
+  return local ? `${local[3]}-${local[2]}-${local[1]}` : '';
+}
 function validDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split('-').map(Number);
+  const normalized = normalizeDate(value);
+  if (!normalized) return false;
+  const [year, month, day] = normalized.split('-').map(Number);
   const parsed = new Date(Date.UTC(year, month - 1, day));
   return parsed.getUTCFullYear() === year &&
     parsed.getUTCMonth() === month - 1 &&
@@ -86,10 +93,15 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
         await target.update({ status, updatedAt: now, updatedBy: member.uid });
         return res.json({ ok: true, id: target.id });
       }
-      const date = cleanText(input.date, 10), start = cleanText(input.startTime, 5), end = cleanText(input.endTime, 5);
+      const rawDate = cleanText(input.date, 20), date = normalizeDate(rawDate), start = cleanText(input.startTime, 5), end = cleanText(input.endTime, 5);
       const customerName = cleanText(input.customerName), service = cleanText(input.serviceNameSnapshot);
       const staffId = cleanText(input.staffId, 120);
-      if (!validDate(date) || !validTime(start) || !validTime(end) || minutes(end) <= minutes(start) || !customerName || !service || !staffId) return res.status(400).json({ ok: false, message: 'Appointment requires a valid date, start/end time, customer, service and staff member.' });
+      if (!validDate(date)) return res.status(400).json({ ok: false, message: 'Please choose a valid appointment date.' });
+      if (!validTime(start) || !validTime(end)) return res.status(400).json({ ok: false, message: 'Please choose valid start and end times.' });
+      if (minutes(end) <= minutes(start)) return res.status(400).json({ ok: false, message: 'End time must be later than start time.' });
+      if (!customerName) return res.status(400).json({ ok: false, message: 'Please enter the customer name.' });
+      if (!service) return res.status(400).json({ ok: false, message: 'Please enter or select a service.' });
+      if (!staffId) return res.status(400).json({ ok: false, message: 'Please select an active staff member.' });
       const duration = minutes(end) - minutes(start);
       record.date = date; record.startTime = start; record.endTime = end; record.totalDurationMin = duration;
       record.status = cleanText(input.status, 30) || 'booked';

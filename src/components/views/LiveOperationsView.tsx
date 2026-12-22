@@ -14,9 +14,21 @@ const modules: { id: ModuleKey; label: string; description: string }[] = [
   { id: 'settings', label: 'Business settings', description: 'Operational policies and configuration values' },
 ];
 const today = () => {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-  return parts;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: string) => parts.find(part => part.type === type)?.value || '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
 };
+const timeOptions = Array.from({ length: 48 }, (_, index) => {
+  const hour = Math.floor(index / 2);
+  const minute = index % 2 ? '30' : '00';
+  const value = `${String(hour).padStart(2, '0')}:${minute}`;
+  const label = new Date(2000, 0, 1, hour, Number(minute)).toLocaleTimeString('en-IN', {
+    hour: 'numeric', minute: '2-digit', hour12: true,
+  });
+  return { value, label };
+});
 const inputClass = 'w-full rounded-md border border-[#D8CEC4] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#8A747B]';
 const labelClass = 'block text-xs font-medium text-[#5F5358]';
 
@@ -109,7 +121,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
           <div className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h2 className="text-lg font-semibold">{modules.find(x=>x.id===active)?.label}</h2><p className="mt-1 text-xs text-[#7E7176]">{modules.find(x=>x.id===active)?.description}</p>
             {loading ? <p className="py-6 text-sm text-[#7E7176]">Loading live records…</p> : error && !notice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : <div className="mt-4 divide-y divide-[#F0E9E1]">{rows.length===0?<p className="py-5 text-sm text-[#7E7176]">No records yet. Create the first record below.</p>:rows.map(row=><div key={row.id} className="py-3"><p className="text-sm">{display(row)}</p>{active==='appointments' && canWriteAppointments && <div className="mt-2 flex flex-wrap gap-2">{['confirmed','checked-in','completed','cancelled','no-show'].filter(status=>status!==row.status).map(status=><button key={status} type="button" onClick={()=>void updateAppointmentStatus(row,status)} className="rounded border border-[#D8CEC4] px-2 py-1 text-[11px] capitalize hover:bg-[#FAF8F5]">{status}</button>)}</div>}<p className="mt-1 text-[11px] text-[#9A8C90]">Record ID: {row.id}</p></div>)}</div>}
           </div>
-          {active === 'appointments' && !canWriteAppointments ? <p className="rounded-lg border border-[#E6DDD3] bg-white p-5 text-sm text-[#6E6266]">Your role has read-only access to appointments.</p> : <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3><div className="mt-4 grid gap-4 sm:grid-cols-2">{fields[active].map(field=><label key={field.key} className={labelClass}>{field.label}{field.options?<select required={field.key==='staffId'} disabled={field.key==='staffId' && field.options.length===0} className={`${inputClass} mt-1 disabled:bg-[#F2EDE6] disabled:text-[#9A8C90]`} value={String(form[field.key] ?? field.options[0] ?? '')} onChange={e=>set(field.key,field.key==='enabled'?e.target.value==='true':e.target.value)}>{field.key==='staffId' && field.options.length===0 ? <option value="">No active staff members available</option> : field.options.map(option=><option key={option} value={option}>{field.key==='staffId' ? ((data.staff || []).find((staff: Row) => String(staff.id)===option)?.name || option) : option}</option>)}</select>:<input required={['date','startTime','endTime','customerName','customerPhone','serviceNameSnapshot','staffId','name','phone','key','value','trigger'].includes(field.key)} type={field.type||'text'} className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,field.type==='number'?Number(e.target.value):e.target.value)} />}</label>)}</div>
+          {active === 'appointments' && !canWriteAppointments ? <p className="rounded-lg border border-[#E6DDD3] bg-white p-5 text-sm text-[#6E6266]">Your role has read-only access to appointments.</p> : <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3><div className="mt-4 grid gap-4 sm:grid-cols-2">{fields[active].map(field=><label key={field.key} className={labelClass}>{field.label}{field.options?<select required={field.key==='staffId'} disabled={field.key==='staffId' && field.options.length===0} className={`${inputClass} mt-1 disabled:bg-[#F2EDE6] disabled:text-[#9A8C90]`} value={String(form[field.key] ?? field.options[0] ?? '')} onChange={e=>set(field.key,field.key==='enabled'?e.target.value==='true':e.target.value)}>{field.key==='staffId' && field.options.length===0 ? <option value="">No active staff members available</option> : field.options.map(option=><option key={option} value={option}>{field.key==='staffId' ? ((data.staff || []).find((staff: Row) => String(staff.id)===option)?.name || option) : option}</option>)}</select>:field.type==='time'?<select required className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,e.target.value)}><option value="">Select time</option>{timeOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>:<input required={['date','customerName','customerPhone','serviceNameSnapshot','name','phone','key','value','trigger'].includes(field.key)} min={field.type==='date' ? today() : undefined} type={field.type||'text'} className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,field.type==='number'?Number(e.target.value):e.target.value)} />}</label>)}</div>
             {active==='appointments' && <p className="mt-3 text-xs text-[#7E7176]">{(data.staff || []).length===0 ? 'Add and activate a staff member in Staff Management before creating appointments.' : 'Choose an active staff member. The server checks staff activity and prevents overlapping bookings.'}</p>}
             {active==='automations' && <p className="mt-3 text-xs text-[#7E7176]">This saves workflow configuration only. SMS, WhatsApp and email delivery remain inactive until a provider is configured.</p>}
             
