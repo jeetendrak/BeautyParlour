@@ -58,7 +58,7 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
     const moduleName = cleanText(body.module, 40);
     const member = await authenticateBusinessRequest(req, id);
     if (!collections.includes(moduleName)) return res.status(400).json({ ok: false, message: 'Unsupported module.' });
-    if (moduleName === 'settings' || moduleName === 'automations' || moduleName === 'loyalty' || moduleName === 'reviews') requireBusinessRole(member, managers);
+    if (moduleName === 'settings' || moduleName === 'automations' || moduleName === 'loyalty' || moduleName === 'reviews' || moduleName === 'retention') requireBusinessRole(member, managers);
     else requireBusinessRole(member, writers);
     const input = (body.record && typeof body.record === 'object' ? body.record : {}) as Payload;
     const db = getFirestore();
