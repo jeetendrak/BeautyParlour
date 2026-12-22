@@ -283,7 +283,7 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
       record.customerName = cleanText(input.customerName); record.rating = rating; record.feedback = cleanText(input.feedback, 2000); record.status = cleanText(input.status) || 'new';
     } else if (moduleName === 'loyalty') {
       if (!cleanText(input.customerName) || !cleanText(input.customerPhone, 30)) return res.status(400).json({ ok: false, message: 'Loyalty record requires customer name and phone.' });
-      record.customerName = cleanText(record.customerName || input.customerName); record.customerPhone = cleanText(record.customerPhone || input.customerPhone, 30); record.points = Math.max(0, Math.floor(Number(input.points) || 0)); record.tier = cleanText(input.tier) || 'Member';
+      record.customerName = cleanText(record.customerName || input.customerName); record.customerPhone = cleanText(record.customerPhone || input.customerPhone, 30); record.points = Math.max(0, Math.floor(Number(input.points) || 0)); record.tier = cleanText(input.tier) || 'Member'; record.status = cleanText(input.status, 30).toLowerCase() || 'active'; if (!['active', 'inactive', 'suspended'].includes(String(record.status))) return res.status(400).json({ ok: false, message: 'Invalid loyalty membership status.' });
     } else if (moduleName === 'automations') {
       if (!cleanText(input.name) || !cleanText(input.trigger)) return res.status(400).json({ ok: false, message: 'Automation name and trigger are required.' });
       record.name = cleanText(input.name); record.trigger = cleanText(input.trigger); record.channel = cleanText(input.channel) || 'in-app'; record.enabled = input.enabled === true; record.deliveryStatus = 'not-configured';
