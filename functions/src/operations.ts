@@ -67,18 +67,24 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     const todayItems = appts.filter((x: any) => x.date === today);
     const revenue = completed.reduce((sum: number, x: any) => sum + (Number(x.totalPriceInr) || 0), 0);
     const customerKeys = new Set<string>();
+    const customerIdentityById = new Map<string, string>();
     for (const customer of data.customers || []) {
       const row = customer as any;
-      const phone = cleanText(row.phone || row.customerPhone, 30).replace(/\\D/g, '');
+      const phone = cleanText(row.phone || row.customerPhone, 30).replace(/\D/g, '');
       const name = cleanText(row.name || row.customerName).toLowerCase();
-      customerKeys.add(phone ? `phone:${phone}` : name ? `name:${name}` : `record:${cleanText(row.id, 140)}`);
+      const key = phone ? `phone:${phone}` : name ? `name:${name}` : `record:${cleanText(row.id, 140)}`;
+      customerKeys.add(key);
+      if (row.id) customerIdentityById.set(String(row.id), key);
     }
     for (const appointment of appts as any[]) {
-      const phone = cleanText(appointment.customerPhone, 30).replace(/\\D/g, '');
+      const customerId = cleanText(appointment.customerId, 140);
+      const phone = cleanText(appointment.customerPhone, 30).replace(/\D/g, '');
       const name = cleanText(appointment.customerName).toLowerCase();
-      customerKeys.add(phone ? `phone:${phone}` : name ? `name:${name}` : '');
+      const key = customerId
+        ? (customerIdentityById.get(customerId) || `customer-id:${customerId}`)
+        : phone ? `phone:${phone}` : name ? `name:${name}` : '';
+      if (key) customerKeys.add(key);
     }
-    customerKeys.delete('');
     return res.json({ ok: true, data, analytics: { appointments: appts.length, todayAppointments: todayItems.length, completed: completed.length, completedRevenueInr: revenue, customers: customerKeys.size, waitlist: (data.waitlist || []).filter((x: any) => x.status === 'waiting').length } });
   } catch (error) { return sendError(res, error); }
 });
@@ -175,11 +181,11 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
         if (requestedId && !existing.exists) throw new Error('Appointment not found.');
         if (!customerId) {
           const phone = cleanText(record.customerPhone, 30);
-          const normalizedPhone = phone.replace(/\\D/g, '');
+          const normalizedPhone = phone.replace(/\D/g, '');
           let matchedCustomer: any;
           if (normalizedPhone) {
             const customerMatches = await tx.get(customersCollection.limit(300));
-            matchedCustomer = customerMatches.docs.find(doc => cleanText(doc.data().phone, 30).replace(/\\D/g, '') === normalizedPhone);
+            matchedCustomer = customerMatches.docs.find(doc => cleanText(doc.data().phone, 30).replace(/\D/g, '') === normalizedPhone);
           }
           if (matchedCustomer) {
             record.customerId = matchedCustomer.id;
