@@ -21,9 +21,16 @@ function businessId(req: any): string {
 function cleanText(value: unknown, max = 180): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
+function normalizeDate(value: string): string {
+  const input = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(input)) return input;
+  const local = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(input);
+  return local ? `${local[3]}-${local[2]}-${local[1]}` : '';
+}
 function validDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split('-').map(Number);
+  const normalized = normalizeDate(value);
+  if (!normalized) return false;
+  const [year, month, day] = normalized.split('-').map(Number);
   const parsed = new Date(Date.UTC(year, month - 1, day));
   return parsed.getUTCFullYear() === year &&
     parsed.getUTCMonth() === month - 1 &&
