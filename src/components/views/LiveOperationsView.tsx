@@ -30,6 +30,13 @@ const timeOptions = Array.from({ length: 96 }, (_, index) => {
   return { value, label };
 });
 const minutesFor = (value: string) => { const [h,m] = value.split(':').map(Number); return h*60+m; };
+const appointmentActions: Record<string, string[]> = {
+  booked: ['confirmed', 'cancelled', 'no-show'],
+  confirmed: ['checked-in', 'cancelled', 'no-show'],
+  'checked-in': ['in-progress', 'cancelled', 'no-show'],
+  'in-progress': ['completed'],
+  completed: [], cancelled: [], 'no-show': [],
+};
 const inputClass = 'w-full rounded-md border border-[#D8CEC4] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#8A747B]';
 const labelClass = 'block text-xs font-medium text-[#5F5358]';
 
@@ -122,7 +129,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
         <nav className="rounded-lg border border-[#E6DDD3] bg-white p-2">{visibleModules.map(item=><button key={item.id} onClick={()=>{setActive(item.id);setNotice('');setError('');}} className={`mb-1 w-full rounded-md px-3 py-3 text-left text-sm ${active===item.id?'bg-[#F0E9E1] font-semibold':'hover:bg-[#FAF8F5]'}`}><span className="block">{item.label}</span><span className="mt-1 block text-xs font-normal text-[#7E7176]">{(data[item.id]||[]).length} records</span></button>)}</nav>
         <section className="space-y-5">
           <div className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h2 className="text-lg font-semibold">{modules.find(x=>x.id===active)?.label}</h2><p className="mt-1 text-xs text-[#7E7176]">{modules.find(x=>x.id===active)?.description}</p>
-            {loading ? <p className="py-6 text-sm text-[#7E7176]">Loading live records…</p> : error && !notice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : <div className="mt-4 divide-y divide-[#F0E9E1]">{rows.length===0?<p className="py-5 text-sm text-[#7E7176]">No records yet. Create the first record below.</p>:rows.map(row=><div key={row.id} className="py-3"><p className="text-sm">{display(row)}</p>{active==='appointments' && canWriteAppointments && <div className="mt-2 flex flex-wrap gap-2">{['confirmed','checked-in','completed','cancelled','no-show'].filter(status=>status!==row.status).map(status=><button key={status} type="button" onClick={()=>void updateAppointmentStatus(row,status)} className="rounded border border-[#D8CEC4] px-2 py-1 text-[11px] capitalize hover:bg-[#FAF8F5]">{status}</button>)}</div>}<p className="mt-1 text-[11px] text-[#9A8C90]">Record ID: {row.id}</p></div>)}</div>}
+            {loading ? <p className="py-6 text-sm text-[#7E7176]">Loading live records…</p> : error && !notice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : <div className="mt-4 divide-y divide-[#F0E9E1]">{rows.length===0?<p className="py-5 text-sm text-[#7E7176]">No records yet. Create the first record below.</p>:rows.map(row=><div key={row.id} className="py-3"><p className="text-sm">{display(row)}</p>{active==='appointments' && canWriteAppointments && <div className="mt-2 flex flex-wrap items-center gap-2">{(appointmentActions[String(row.status || 'booked')] || []).map(status=><button key={status} type="button" onClick={()=>void updateAppointmentStatus(row,status)} className="rounded border border-[#D8CEC4] px-2 py-1 text-[11px] capitalize hover:bg-[#FAF8F5]">{status}</button>)}{(appointmentActions[String(row.status || 'booked')] || []).length===0 && <span className="text-[11px] font-medium text-[#7E7176]">Status locked · {String(row.status || 'unknown')}</span>}</div>}<p className="mt-1 text-[11px] text-[#9A8C90]">Record ID: {row.id}</p></div>)}</div>}
           </div>
           {active === 'appointments' && !canWriteAppointments ? <p className="rounded-lg border border-[#E6DDD3] bg-white p-5 text-sm text-[#6E6266]">Your role has read-only access to appointments.</p> : <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3>{active==='appointments' ? <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <label className={labelClass}>Appointment date<input required type="date" min={today()} className={`${inputClass} mt-1`} value={String(form.date||today())} onChange={e=>set('date',e.target.value)} /></label>
