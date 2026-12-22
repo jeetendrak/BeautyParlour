@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { backendRequest } from '../../firebase/backendClient';
 
-type ModuleKey = 'appointments' | 'customers' | 'waitlist' | 'loyalty' | 'reviews' | 'automations' | 'settings';
+type ModuleKey = 'appointments' | 'customers' | 'waitlist' | 'retention' | 'loyalty' | 'reviews' | 'automations' | 'settings';
 type Row = Record<string, any>;
 const modules: { id: ModuleKey; label: string; description: string }[] = [
   { id: 'appointments', label: 'Appointments', description: 'Bookings, calendar entries and appointment status' },
   { id: 'customers', label: 'Customers', description: 'Customer profiles, contact details and notes' },
   { id: 'waitlist', label: 'Waitlist', description: 'Customers waiting for an available slot' },
+  { id: 'retention', label: 'Retention', description: 'Follow-up dates and customer retention tracking' },
   { id: 'loyalty', label: 'Loyalty', description: 'Customer points and membership tiers' },
   { id: 'reviews', label: 'Reviews & feedback', description: 'Customer ratings and feedback records' },
   { id: 'automations', label: 'Automation', description: 'Reminder and follow-up workflow configuration' },
@@ -45,6 +46,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
       appointments: { date: today(), startTime: '10:00', endTime: '11:00', customerName: '', customerPhone: '', serviceNameSnapshot: '', staffId: '', totalPriceInr: 0, status: 'booked' },
       customers: { name: '', phone: '', email: '', notes: '' },
       waitlist: { customerName: '', customerPhone: '', date: today(), status: 'waiting' },
+      retention: { customerName: '', customerPhone: '', lastVisitDate: '', nextFollowUpDate: today(), status: 'follow-up-due', notes: '' },
       loyalty: { customerName: '', customerPhone: '', points: 0, tier: 'Member' },
       reviews: { customerName: '', rating: 5, feedback: '', status: 'new' },
       automations: { name: '', trigger: 'Appointment booked', channel: 'in-app', enabled: false },
@@ -61,6 +63,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
     ],
     customers: [{ key: 'name', label: 'Customer name' }, { key: 'phone', label: 'Mobile number', type: 'tel' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'notes', label: 'Notes' }],
     waitlist: [{ key: 'customerName', label: 'Customer name' }, { key: 'customerPhone', label: 'Phone', type: 'tel' }, { key: 'date', label: 'Preferred date', type: 'date' }, { key: 'status', label: 'Status', options: ['waiting', 'contacted', 'booked', 'removed'] }],
+    retention: [{ key: 'customerName', label: 'Customer name' }, { key: 'customerPhone', label: 'Phone', type: 'tel' }, { key: 'lastVisitDate', label: 'Last visit', type: 'date' }, { key: 'nextFollowUpDate', label: 'Next follow-up', type: 'date' }, { key: 'status', label: 'Status', options: ['follow-up-due', 'contacted', 'rebooked', 'inactive'] }, { key: 'notes', label: 'Notes' }],
     loyalty: [{ key: 'customerName', label: 'Customer name' }, { key: 'customerPhone', label: 'Phone', type: 'tel' }, { key: 'points', label: 'Points', type: 'number' }, { key: 'tier', label: 'Tier' }],
     reviews: [{ key: 'customerName', label: 'Customer name' }, { key: 'rating', label: 'Rating', type: 'number' }, { key: 'feedback', label: 'Feedback' }, { key: 'status', label: 'Status', options: ['new', 'reviewed', 'published', 'archived'] }],
     automations: [{ key: 'name', label: 'Workflow name' }, { key: 'trigger', label: 'Trigger' }, { key: 'channel', label: 'Channel', options: ['in-app', 'email', 'sms', 'whatsapp'] }, { key: 'enabled', label: 'Enabled', options: ['true', 'false'] }],
@@ -80,6 +83,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
     if (active === 'appointments') return [row.date, row.startTime, row.customerName, row.serviceNameSnapshot, row.staffNameSnapshot, row.status].filter(Boolean).join(' · ');
     if (active === 'customers') return [row.name, row.phone, row.email].filter(Boolean).join(' · ');
     if (active === 'waitlist') return [row.customerName, row.customerPhone, row.date, row.status].filter(Boolean).join(' · ');
+    if (active === 'retention') return [row.customerName, row.customerPhone, row.lastVisitDate, row.nextFollowUpDate, row.status].filter(Boolean).join(' · ');
     if (active === 'loyalty') return [row.customerName, row.customerPhone, `${row.points || 0} points`, row.tier].filter(Boolean).join(' · ');
     if (active === 'reviews') return [row.customerName, `${row.rating || 0}/5`, row.feedback, row.status].filter(Boolean).join(' · ');
     if (active === 'automations') return [row.name, row.trigger, row.channel, row.enabled ? 'Enabled' : 'Disabled', 'Delivery: not configured'].join(' · ');
@@ -99,7 +103,7 @@ export function LiveOperationsView({ businessId, role, onBack }: Props) {
           <form onSubmit={save} className="rounded-lg border border-[#E6DDD3] bg-white p-5"><h3 className="font-semibold">Add {modules.find(x=>x.id===active)?.label.toLowerCase()} record</h3><div className="mt-4 grid gap-4 sm:grid-cols-2">{fields[active].map(field=><label key={field.key} className={labelClass}>{field.label}{field.options?<select className={`${inputClass} mt-1`} value={String(form[field.key] ?? field.options[0])} onChange={e=>set(field.key,field.key==='enabled'?e.target.value==='true':e.target.value)}>{field.options.map(option=><option key={option} value={option}>{option}</option>)}</select>:<input required={['date','startTime','endTime','customerName','customerPhone','serviceNameSnapshot','staffId','name','phone','key','value','trigger'].includes(field.key)} type={field.type||'text'} className={`${inputClass} mt-1`} value={String(form[field.key] ?? '')} onChange={e=>set(field.key,field.type==='number'?Number(e.target.value):e.target.value)} />}</label>)}</div>
             {active==='appointments' && <p className="mt-3 text-xs text-[#7E7176]">Use the staff document ID shown by Staff Management. The server checks staff activity and prevents overlapping bookings.</p>}
             {active==='automations' && <p className="mt-3 text-xs text-[#7E7176]">This saves workflow configuration only. SMS, WhatsApp and email delivery remain inactive until a provider is configured.</p>}
-            {!canManage && ['loyalty','reviews','automations','settings'].includes(active) && <p className="mt-3 text-xs text-amber-800">Your role cannot save this module.</p>}
+            {!canManage && ['retention','loyalty','reviews','automations','settings'].includes(active) && <p className="mt-3 text-xs text-amber-800">Your role cannot save this module.</p>}
             {notice && <p className="mt-3 text-sm text-green-700">{notice}</p>}{error && <p className="mt-3 text-sm text-red-700">{error}</p>}
             <button type="submit" disabled={saving || (!canManage && ['loyalty','reviews','automations','settings'].includes(active))} className="mt-5 rounded-md bg-[#261E21] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50">{saving?'Saving…':'Save record'}</button>
           </form>
