@@ -16,7 +16,7 @@ const cors = [
 ];
 
 const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
-const timePattern = /^(?:[01]\\d|2[0-3]):[0-5]\\d$/;
+const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 function text(value: unknown, max = 160): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -53,7 +53,7 @@ function cleanLeaves(value: unknown) {
     const date = text(row.date, 10);
     const reason = text(row.reason, 200);
     const status = row.status;
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !reason ||
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !reason ||
         (status !== 'pending' && status !== 'approved')) return null;
     result.push({ id: text(row.id, 80) || getFirestore().collection('_ids').doc().id, date, reason, status });
   }
@@ -89,7 +89,7 @@ export const saveBusinessStaff = onRequest({ region: 'asia-south1', cors }, asyn
     const title = text(body.title, 100) || 'Stylist';
     const phone = text(body.phone, 30);
     const email = text(body.email, 160).toLowerCase();
-    const initials = name.split(/\\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() || '').join('') || 'ST';
+    const initials = name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() || '').join('') || 'ST';
     const skills = listOfText(body.skills);
     const workingDays = listOfText(body.workingDays, 7, 3).filter(day => days.includes(day as typeof days[number]));
     const shiftStart = text(body.shiftStart, 5);
@@ -99,7 +99,7 @@ export const saveBusinessStaff = onRequest({ region: 'asia-south1', cors }, asyn
     if (!name || !timePattern.test(shiftStart) || !timePattern.test(shiftEnd) ||
         shiftStart >= shiftEnd || !workingDays.length || !breaks || !leaves ||
         typeof body.active !== 'boolean' ||
-        (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) {
+        (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
       res.status(400).json({ ok: false, message: 'Check the staff name, contact details, working days, shift times, breaks and leave entries.' });
       return;
     }
