@@ -24,6 +24,8 @@ export const getMyMemberships = onRequest(
     region: 'asia-south1',
     cors: [
       'https://beautyparlour-one.vercel.app',
+      'https://beautyparlour-git-feature-live-services-pricing-jeet-ead7.vercel.app',
+      'https://beautyparlour-re3varjpy-jeet-ead7.vercel.app',
       'http://localhost:5173',
       'http://localhost:3000',
       'http://127.0.0.1:5173',
