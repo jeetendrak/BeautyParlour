@@ -66,7 +66,20 @@ export const getBusinessOperations = onRequest({ region: 'asia-south1', cors }, 
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
     const todayItems = appts.filter((x: any) => x.date === today);
     const revenue = completed.reduce((sum: number, x: any) => sum + (Number(x.totalPriceInr) || 0), 0);
-    return res.json({ ok: true, data, analytics: { appointments: appts.length, todayAppointments: todayItems.length, completed: completed.length, completedRevenueInr: revenue, customers: (data.customers || []).length, waitlist: (data.waitlist || []).filter((x: any) => x.status === 'waiting').length } });
+    const customerKeys = new Set<string>();
+    for (const customer of data.customers || []) {
+      const row = customer as any;
+      const phone = cleanText(row.phone || row.customerPhone, 30).replace(/\\D/g, '');
+      const name = cleanText(row.name || row.customerName).toLowerCase();
+      customerKeys.add(phone ? `phone:${phone}` : name ? `name:${name}` : `record:${cleanText(row.id, 140)}`);
+    }
+    for (const appointment of appts as any[]) {
+      const phone = cleanText(appointment.customerPhone, 30).replace(/\\D/g, '');
+      const name = cleanText(appointment.customerName).toLowerCase();
+      customerKeys.add(phone ? `phone:${phone}` : name ? `name:${name}` : '');
+    }
+    customerKeys.delete('');
+    return res.json({ ok: true, data, analytics: { appointments: appts.length, todayAppointments: todayItems.length, completed: completed.length, completedRevenueInr: revenue, customers: customerKeys.size, waitlist: (data.waitlist || []).filter((x: any) => x.status === 'waiting').length } });
   } catch (error) { return sendError(res, error); }
 });
 
@@ -132,9 +145,10 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
       record.staffId = staffId; record.staffNameSnapshot = staffName;
       record.customerName = customerName; record.serviceNameSnapshot = service;
       record.customerPhone = cleanText(input.customerPhone, 30);
+      const customersCollection = db.collection('businesses').doc(member.businessId).collection('customers');
       const customerId = cleanText(input.customerId, 140);
       if (customerId) {
-        const customerSnap = await db.collection('businesses').doc(member.businessId).collection('customers').doc(customerId).get();
+        const customerSnap = await customersCollection.doc(customerId).get();
         if (!customerSnap.exists) return res.status(400).json({ ok: false, message: 'Selected customer no longer exists. Please choose again.' });
         record.customerId = customerId;
         record.customerName = cleanText(customerSnap.data()?.name) || customerName;
@@ -159,6 +173,24 @@ export const saveBusinessOperation = onRequest({ region: 'asia-south1', cors }, 
         const conflict = matches.docs.some(doc => doc.id !== ref.id && !['cancelled', 'no-show'].includes(String(doc.data().status)) && minutes(String(doc.data().startTime || '00:00')) < minutes(end) && minutes(String(doc.data().endTime || '00:00')) > minutes(start));
         if (conflict) throw new Error('This staff member already has an appointment during the selected time.');
         if (requestedId && !existing.exists) throw new Error('Appointment not found.');
+        if (!customerId) {
+          const phone = cleanText(record.customerPhone, 30);
+          const normalizedPhone = phone.replace(/\\D/g, '');
+          let matchedCustomer: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+          if (normalizedPhone) {
+            const customerMatches = await tx.get(customersCollection.where('phone', '==', phone).limit(5));
+            matchedCustomer = customerMatches.docs.find(doc => cleanText(doc.data().phone, 30).replace(/\\D/g, '') === normalizedPhone);
+          }
+          if (matchedCustomer) {
+            record.customerId = matchedCustomer.id;
+            record.customerName = cleanText(matchedCustomer.data().name) || customerName;
+            record.customerPhone = cleanText(matchedCustomer.data().phone, 30) || phone;
+          } else {
+            const newCustomerRef = customersCollection.doc();
+            tx.set(newCustomerRef, { name: customerName, phone, email: '', notes: '', createdAt: now, updatedAt: now, updatedBy: member.uid, source: 'appointment' });
+            record.customerId = newCustomerRef.id;
+          }
+        }
         tx.set(ref, { ...record, createdAt: existing.exists ? existing.data()?.createdAt || now : now }, { merge: true });
       });
       return res.json({ ok: true, id: ref.id });
