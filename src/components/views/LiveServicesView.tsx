@@ -132,7 +132,7 @@ export function LiveServicesView({ businessId, role, staff, onBack }: Props) {
       const result = await backendRequest<SaveResponse>('saveBusinessService', {
         method: 'POST',
         body: JSON.stringify({
-          businessId, ...service, active: !service.active,
+          ...service, businessId, active: !service.active,
         }),
       });
       if (!result.ok || !result.service) throw new Error('Unable to update service status.');
